@@ -116,7 +116,9 @@ cd frontend
 npm install
 npm run dev
 ```
-Open `http://localhost:5173` to access the live dashboard.
+Open `http://localhost:5173` to access the live dashboard. The Vite dev server
+forwards `/api/*` to the backend on port 8000 (override with `VITE_API_TARGET`),
+so start the backend first; in production FastAPI serves the built SPA itself.
 
 ### 3.1 LLM Provider
 
