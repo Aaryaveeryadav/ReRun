@@ -46,6 +46,12 @@ class Settings(BaseSettings):
     # Sandbox Engine Configuration
     DOCKER_IMAGE: str = "rerun-sandbox:latest"
     DOCKER_HOST: Optional[str] = None
+    SANDBOX_HOST_WORKSPACE_DIR: Optional[str] = Field(
+        default=None,
+        description="Absolute path of WORKSPACE_DIR as seen by the Docker daemon's "
+                    "host. Required when the backend itself runs in a container "
+                    "(bind mounts are resolved on the host, not in this container).",
+    )
     ALLOW_LOCAL_FALLBACK_FOR_TESTING: bool = Field(
         default=True,
         description="Strictly for offline CI and dev testing when Docker daemon is not active. Never used for untrusted production workloads."
@@ -73,7 +79,10 @@ class Settings(BaseSettings):
     )
 
     # LLM Settings
-    LLM_PROVIDER: str = Field(default="gemini", description="mock, openai, gemini, or ollama")
+    # Offline-safe default: the deterministic mock needs no credentials, so a
+    # fresh checkout runs end-to-end. Set "openai"/"gemini" explicitly to use a
+    # hosted model (and provide the matching API key).
+    LLM_PROVIDER: str = Field(default="mock", description="mock, openai, gemini, or ollama")
     LLM_MODEL: str = "gemini-3.6-flash"
     LLM_API_KEY: Optional[str] = None
     OPENAI_API_KEY: Optional[str] = None

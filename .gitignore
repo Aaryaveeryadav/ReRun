@@ -11,7 +11,6 @@ env/
 # DB and storage
 rerun.db
 artifacts_store/
-sandbox/
 workspaces/
 .pytest_cache/
 

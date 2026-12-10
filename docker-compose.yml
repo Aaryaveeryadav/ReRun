@@ -1,6 +1,14 @@
-version: '3.8'
-
 services:
+
+  # Build-only service: produces the rerun-sandbox image the backend runs
+  # tasks in. Start it with: docker compose --profile sandbox build sandbox
+  sandbox:
+    build:
+      context: ./sandbox
+      dockerfile: Dockerfile
+    image: rerun-sandbox:latest
+    profiles: ["sandbox"]
+    entrypoint: ["true"]
   postgres:
     image: postgres:16-alpine
     container_name: rerun_postgres
@@ -32,7 +40,14 @@ services:
       - DATABASE_URL=postgresql+asyncpg://rerun:rerun_secret_password@postgres:5432/rerun_db
       - LLM_PROVIDER=mock
       - DOCKER_IMAGE=rerun-sandbox:latest
-      - ALLOW_LOCAL_FALLBACK_FOR_TESTING=true
+      # Production default: refuse to execute when the sandbox image is missing.
+      - ALLOW_LOCAL_FALLBACK_FOR_TESTING=false
+      # Keep in-container paths aligned with the volumes below...
+      - WORKSPACE_DIR=/app/workspaces
+      - ARTIFACTS_DIR=/app/artifacts_store
+      # ...and tell the engine where those paths live on the Docker host, because
+      # docker run -v resolves paths on the host, not inside this container.
+      - SANDBOX_HOST_WORKSPACE_DIR=${PWD}/backend/workspaces
     ports:
       - "8000:8000"
     volumes:

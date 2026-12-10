@@ -118,7 +118,21 @@ npm run dev
 ```
 Open `http://localhost:5173` to access the live dashboard.
 
-### 3.1 Persistent Task Memory
+### 3.1 LLM Provider
+
+The default `LLM_PROVIDER=mock` is deterministic and needs **no API key**, so a
+fresh checkout runs end-to-end offline. To use a hosted model:
+
+```bash
+export LLM_PROVIDER=gemini      # or openai
+export GEMINI_API_KEY=...       # or OPENAI_API_KEY
+```
+
+`GET /health` reports `llm.ready` and, when it is `false`, the exact environment
+variable that is missing. A provider that cannot authenticate is logged at
+`ERROR` on startup instead of failing the first task opaquely.
+
+### 3.2 Persistent Task Memory
 
 Validated solutions are stored in the `task_memory` table and reused for identical
 tasks when the project context is compatible. Reused code is always re-verified
@@ -150,16 +164,44 @@ Configure with `PROJECT_KEY`, `MEMORY_ENABLED`, `MEMORY_MAX_CANDIDATES`, and
 
 ## 5. Docker Compose Deployment
 
+The backend executes agent-generated code in a dedicated sandbox image. Build it
+first — without it ReRun will refuse to execute (or fall back to the local
+runner if `ALLOW_LOCAL_FALLBACK_FOR_TESTING=true`).
+
 ```bash
-# Build sandbox runner image
+# Build the sandbox image (Dockerfile + in-container watchdog live in ./sandbox)
 docker build -t rerun-sandbox:latest ./sandbox
+# equivalent via compose:
+# docker compose --profile sandbox build sandbox
 
 # Launch full stack (PostgreSQL + Backend + React Frontend)
-docker-compose up --build -d
+docker compose up --build -d
 ```
 
 - Frontend: `http://localhost:3000`
 - Backend API Docs: `http://localhost:8000/docs`
+- Conformance check: `curl http://localhost:8000/health` reports the active runner
+
+```json
+{
+  "status": "healthy",
+  "docker_available": true,
+  "sandbox": {
+    "runner": "docker",
+    "docker_available": true,
+    "image": "rerun-sandbox:latest",
+    "network_isolation": true,
+    "local_fallback_enabled": false,
+    "limits": {"max_execution_time_sec": 30, "max_memory_mb": 512, "max_cpu_cores": 1.0}
+  }
+}
+```
+
+Each task runs with `--network none` (unless the task's `NetworkPolicy` allows
+egress), `--memory`/`--cpus`/`--pids-limit` caps, `--cap-drop ALL`,
+`--security-opt no-new-privileges`, `--read-only` root filesystem, a writable
+`/workspace` mount, and the host UID mapped in so artifacts are owned by you.
+See [sandbox/README.md](sandbox/README.md) for the full contract.
 
 ---
 
