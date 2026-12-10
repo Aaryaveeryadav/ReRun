@@ -38,6 +38,15 @@ class MockLLMProvider(BaseLLMProvider):
 
         # 1. PLANNER AGENT REQUEST
         if "planner" in system_lower:
+            upload_path, upload_kind = self._detected_upload(prompt)
+            expected = (
+                [{"name": "summary.md", "type": "text", "required": True}]
+                if upload_kind in ("text", "markdown")
+                else [
+                    {"name": "sales_chart.png", "type": "image", "required": True},
+                    {"name": "summary.csv", "type": "csv", "required": False},
+                ]
+            )
             plan = {
                 "goal": "Process data, compute required aggregates, and generate visual/structured artifacts.",
                 "requirements": [
@@ -54,10 +63,7 @@ class MockLLMProvider(BaseLLMProvider):
                     {"id": 4, "name": "Save output artifact", "dependencies": [3]}
                 ],
                 "dependencies": ["pandas", "matplotlib"],
-                "expected_outputs": [
-                    {"name": "sales_chart.png", "type": "image", "required": True},
-                    {"name": "summary.json", "type": "json", "required": False}
-                ],
+                "expected_outputs": expected,
                 "validation_requirements": [
                     "Output image sales_chart.png exists and is non-empty",
                     "Aggregated revenue calculations are positive numbers",
@@ -135,16 +141,57 @@ class MockLLMProvider(BaseLLMProvider):
             elif "inject_false_success" in prompt_lower:
                 code = self._get_false_success_code()
             else:
-                code = self._get_clean_sales_code()
+                upload_path, upload_kind = self._detected_upload(prompt)
+                if upload_path and upload_kind in ("text", "markdown"):
+                    code = self._get_text_file_code(upload_path)
+                elif upload_path:
+                    code = self._get_upload_analysis_code(upload_path)
+                else:
+                    code = self._get_clean_sales_code()
 
             coding_payload = {
                 "language": "python",
                 "code": code,
-                "dependencies": ["pandas", "matplotlib"],
+                "dependencies": ["pandas", "matplotlib", "openpyxl"],
                 "entrypoint": "main.py",
-                "expected_outputs": ["sales_chart.png"]
+                "expected_outputs": ["summary.md"] if "summary.md" in code else ["sales_chart.png"],
             }
             return LLMResponse(content=json.dumps(coding_payload), structured=coding_payload, model=self.model_name)
+
+
+    _UPLOAD_RE = re.compile(
+        r"inputs/[A-Za-z0-9][A-Za-z0-9._-]*\.(?:csv|json|xlsx|txt|md|markdown)",
+        re.IGNORECASE,
+    )
+
+    def _detected_upload(self, prompt: str):
+        """Finds an uploaded input path referenced by the prompt.
+
+        Matched case-insensitively but returned verbatim: the file on disk keeps
+        its original case, so a lowercased path would not open on POSIX.
+        """
+        match = self._UPLOAD_RE.search(prompt or "")
+        if not match:
+            return None, None
+        path = match.group(0)
+        suffix = path.rsplit(".", 1)[-1].lower()
+        kind = {
+            "csv": "table",
+            "xlsx": "table",
+            "json": "json",
+            "txt": "text",
+            "md": "markdown",
+            "markdown": "markdown",
+        }.get(suffix, "unknown")
+        return path, kind
+
+    def _get_upload_analysis_code(self, path: str) -> str:
+        """Analysis code that reads the uploaded file from its workspace path."""
+        return _UPLOAD_ANALYSIS_TEMPLATE.replace("__DATA_PATH__", path)
+
+    def _get_text_file_code(self, path: str) -> str:
+        """Summarises a text/markdown upload and writes a markdown report."""
+        return _UPLOAD_TEXT_TEMPLATE.replace("__DATA_PATH__", path)
 
     def _get_clean_sales_code(self) -> str:
         return '''"""Autonomous Data Analysis and Visualization Script."""
@@ -294,3 +341,95 @@ while True:
         return '''"""Exits with code 0 but FAILS to produce the requested artifact."""
 print("Process finished with code 0, but no chart or file was saved!")
 '''
+
+
+# Templates for upload-aware generation. Plain (non-f) strings so that the Python
+# code they contain keeps its own newlines and quotes intact.
+_UPLOAD_ANALYSIS_TEMPLATE = """\"\"\"Analyze the uploaded dataset and render a summary chart.\"\"\"
+import os
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import pandas as pd
+
+DATA_PATH = "__DATA_PATH__"
+
+
+def load_dataset(path):
+    suffix = os.path.splitext(path)[1].lower()
+    if suffix in (".xlsx", ".xls"):
+        return pd.read_excel(path)
+    if suffix == ".json":
+        frame = pd.read_json(path)
+        return frame if isinstance(frame, pd.DataFrame) else pd.DataFrame(frame)
+    return pd.read_csv(path)
+
+
+df = load_dataset(DATA_PATH)
+numeric_columns = list(df.select_dtypes(include="number").columns)
+text_columns = [column for column in df.columns if column not in numeric_columns]
+
+if not numeric_columns:
+    raise ValueError("The dataset has no numeric column to aggregate")
+
+value_column = numeric_columns[0]
+if text_columns:
+    key_column = text_columns[0]
+    grouped = df.groupby(key_column)[value_column].sum().sort_values(ascending=False)
+else:
+    key_column = "row"
+    grouped = df[value_column].head(20)
+
+print("Rows analyzed:", len(df))
+print("Aggregating", value_column, "by", key_column)
+print(grouped.to_string())
+
+figure, axis = plt.subplots(figsize=(9, 5))
+grouped.plot(kind="bar", ax=axis, color="#6366f1")
+axis.set_title(str(value_column) + " by " + str(key_column))
+axis.set_xlabel(str(key_column))
+axis.set_ylabel(str(value_column))
+figure.tight_layout()
+figure.savefig("sales_chart.png")
+print("Saved sales_chart.png")
+
+grouped.reset_index().to_csv("summary.csv", index=False)
+print("Saved summary.csv")
+"""
+
+_UPLOAD_TEXT_TEMPLATE = """\"\"\"Summarise the uploaded text document.\"\"\"
+import os
+import re
+
+DOC_PATH = "__DATA_PATH__"
+
+with open(DOC_PATH, "r", encoding="utf-8", errors="replace") as handle:
+    text = handle.read()
+
+words = re.findall(r"[A-Za-z][A-Za-z'-]+", text)
+lines = [line for line in text.splitlines() if line.strip()]
+headings = [line.strip() for line in lines if line.strip().startswith("#")]
+
+print("Characters:", len(text))
+print("Words:", len(words))
+print("Non-empty lines:", len(lines))
+print("Headings:", len(headings))
+
+report_lines = [
+    "# Document summary",
+    "",
+    "- Source: " + os.path.basename(DOC_PATH),
+    "- Characters: " + str(len(text)),
+    "- Words: " + str(len(words)),
+    "- Non-empty lines: " + str(len(lines)),
+    "- Headings: " + str(len(headings)),
+    "",
+    "## Extract",
+    "",
+    text[:800],
+]
+with open("summary.md", "w", encoding="utf-8") as handle:
+    handle.write("\\n".join(report_lines))
+print("Saved summary.md")
+"""

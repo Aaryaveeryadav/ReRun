@@ -1,5 +1,4 @@
 """Pydantic Request and Response Schemas for Tasks API."""
-from datetime import datetime
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 
@@ -11,6 +10,10 @@ class TaskCreateRequest(BaseModel):
     max_retries: int = Field(default=3, ge=1, le=10, description="Max repair attempts")
     network_policy: NetworkPolicy = Field(default=NetworkPolicy.DISABLED, description="Network egress policy")
     initial_files: List[str] = Field(default_factory=list, description="List of pre-uploaded workspace files")
+    upload_ids: List[str] = Field(
+        default_factory=list,
+        description="Upload ids (from POST /api/uploads) made available to the task",
+    )
 
 
 class CodeVersionSummary(BaseModel):
@@ -48,5 +51,28 @@ class TaskResponse(BaseModel):
     latest_code: Optional[str] = None
     validation_passed: bool = False
     validation_score: Optional[float] = None
+    validation_failures: List[str] = []
+    executions: List["ExecutionSummary"] = []
+    uploads: List["UploadSummary"] = []
     reused_from_memory: bool = False
     memory: Optional[Dict[str, Any]] = None
+
+
+class ExecutionSummary(BaseModel):
+    """One sandbox run of one code version."""
+
+    attempt: int
+    exit_code: int
+    duration_ms: float = 0.0
+    oom_killed: bool = False
+    timeout: bool = False
+    stderr_excerpt: Optional[str] = None
+    stdout_excerpt: Optional[str] = None
+
+
+class UploadSummary(BaseModel):
+    """A user-supplied input file. Never carries a filesystem path."""
+
+    upload_id: str
+    filename: str
+    size_bytes: int = 0

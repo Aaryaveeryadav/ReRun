@@ -5,13 +5,12 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.models import (
-    AgentRunModel,
     ArtifactModel,
+    UploadModel,
     CodeVersionModel,
     ErrorModel,
     ExecutionModel,
     RepairModel,
-    SecurityEventModel,
     TaskEventModel,
     TaskModel,
     TaskPlanModel,
@@ -280,6 +279,20 @@ class TaskRepository:
         stmt = select(TaskEventModel).where(TaskEventModel.task_id == task_id).order_by(TaskEventModel.timestamp.asc())
         res = await self.session.execute(stmt)
         return list(res.scalars().all())
+
+    async def get_executions(self, task_id: str) -> List[ExecutionModel]:
+        """All sandbox executions for a task, oldest attempt first."""
+        stmt = (
+            select(ExecutionModel)
+            .where(ExecutionModel.task_id == task_id)
+            .order_by(ExecutionModel.attempt)
+        )
+        return list((await self.session.execute(stmt)).scalars().all())
+
+    async def get_uploads(self, task_id: str) -> List["UploadModel"]:
+        """Uploaded inputs attached to a task."""
+        stmt = select(UploadModel).where(UploadModel.task_id == task_id)
+        return list((await self.session.execute(stmt)).scalars().all())
 
     async def get_code_versions(self, task_id: str) -> List[CodeVersionModel]:
         stmt = select(CodeVersionModel).where(CodeVersionModel.task_id == task_id).order_by(CodeVersionModel.version.asc())

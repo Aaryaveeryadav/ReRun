@@ -161,7 +161,11 @@ class ExecutionEngine:
         timeout = timeout_seconds or settings.MAX_EXECUTION_TIME
 
         entry_path = self._write_entrypoint(workspace, entrypoint, code)
-        before = self._snapshot(workspace, ignore={entry_path})
+        # User-supplied inputs are read-only data, never deliverables: they are
+        # locked down here and excluded from the artifact diff below.
+        inputs = self._prepare_inputs(workspace, input_files)
+        ignore = {entry_path} | inputs
+        before = self._snapshot(workspace, ignore=ignore)
 
         runner = self._select_runner()
         if runner is None:
@@ -169,7 +173,7 @@ class ExecutionEngine:
 
         started = time.time()
         if runner == "docker":
-            raw = await self._run_docker(workspace, entrypoint, policy, timeout)
+            raw = await self._run_docker(workspace, entrypoint, policy, timeout, inputs)
         else:
             raw = await self._run_local(workspace, entrypoint, timeout)
 
@@ -178,9 +182,33 @@ class ExecutionEngine:
         raw["workspace"] = str(workspace)
         raw["status"] = self._status_for(raw)
 
-        artifacts = await self._collect_artifacts(task_id, workspace, before, ignore={entry_path})
+        artifacts = await self._collect_artifacts(task_id, workspace, before, ignore=ignore)
         raw["artifacts"] = artifacts
+        raw["inputs"] = sorted(
+            str(Path(path).relative_to(workspace)) for path in inputs
+        )
         return raw
+
+    def _prepare_inputs(self, workspace: Path, input_files: Optional[List[str]]) -> set:
+        """Resolves declared input files inside the workspace and makes them read-only.
+
+        Names outside the workspace, missing files and directories are ignored
+        (they cannot be trusted), so a task can never reach arbitrary host files
+        through this path.
+        """
+        prepared: set = set()
+        root = workspace.resolve()
+        for raw in input_files or []:
+            try:
+                candidate = (root / str(raw)).resolve()
+                if root not in candidate.parents or not candidate.is_file():
+                    logger.warning(f"Ignoring input file outside the workspace: {raw}")
+                    continue
+                os.chmod(candidate, 0o444)
+            except (OSError, ValueError):  # pragma: no cover - race/permissions
+                continue
+            prepared.add(candidate)
+        return prepared
 
     # ------------------------------------------------------------- runner choice
     def _select_runner(self) -> Optional[str]:
@@ -221,10 +249,24 @@ class ExecutionEngine:
         entrypoint: str,
         policy: NetworkPolicy,
         timeout: int,
+        read_only_inputs: Optional[set] = None,
     ) -> Dict[str, Any]:
         network_mode = "none" if policy == NetworkPolicy.DISABLED else "bridge"
         container_name = f"rerun-sbx-{uuid.uuid4().hex[:12]}"
         mount = self._host_mount_path(workspace)
+
+        # Read-only bind mounts for uploaded inputs: the container sees the same
+        # path it would on the host, but cannot modify the file.
+        read_only_mounts: List[Tuple[str, str]] = []
+        workspace_root = workspace.resolve()
+        for input_path in sorted(read_only_inputs or set()):
+            relative = Path(input_path).resolve().relative_to(workspace_root)
+            read_only_mounts.append(
+                (
+                    str(Path(mount) / relative),
+                    str(Path("/workspace") / relative),
+                )
+            )
 
         cmd = self.build_docker_command(
             workspace=mount,
@@ -232,6 +274,7 @@ class ExecutionEngine:
             network_mode=network_mode,
             container_name=container_name,
             timeout=timeout,
+            read_only_mounts=read_only_mounts,
         )
 
         # The in-container watchdog enforces the wall clock first; the host timer
@@ -270,6 +313,7 @@ class ExecutionEngine:
         network_mode: str,
         container_name: str,
         timeout: int,
+        read_only_mounts: Optional[List[Tuple[str, str]]] = None,
     ) -> List[str]:
         """Builds the hardened ``docker run`` invocation (exposed for tests)."""
         cmd = [
@@ -294,6 +338,10 @@ class ExecutionEngine:
             "-v", f"{workspace}:/workspace",
             "-w", "/workspace",
         ]
+
+        # Inputs are bind-mounted read-only so generated code cannot alter them.
+        for host_path, container_path in read_only_mounts or []:
+            cmd += ["-v", f"{host_path}:{container_path}:ro"]
 
         # Write results as the invoking host user so mounted artifacts are usable.
         if hasattr(os, "getuid") and os.getuid() != 0:

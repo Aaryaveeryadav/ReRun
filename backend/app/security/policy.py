@@ -1,7 +1,7 @@
 """Static AST-based Policy Engine for Pre-Execution Security Checks."""
 import ast
 from dataclasses import dataclass, field
-from typing import List, Optional
+from typing import List
 
 # pyrefly: ignore [missing-import]
 from app.schemas.enums import NetworkPolicy

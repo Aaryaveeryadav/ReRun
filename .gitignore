@@ -18,3 +18,7 @@ workspaces/
 node_modules/
 dist/
 build/
+
+# Runtime data. Only the upload *store* at the repo root is ignored:
+# backend/app/uploads/ is application code.
+/uploads/

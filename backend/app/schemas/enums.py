@@ -81,6 +81,7 @@ class MemoryMatchType(str, Enum):
 class EventType(str, Enum):
     """WebSocket / SSE Real-time Events."""
     TASK_CREATED = "task_created"
+    INPUTS_STAGED = "inputs_staged"
     STATE_TRANSITION = "state_transition"
     PLANNING_STARTED = "planning_started"
     PLAN_GENERATED = "plan_generated"

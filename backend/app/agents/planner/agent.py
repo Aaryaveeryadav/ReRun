@@ -1,6 +1,6 @@
 """Planner Agent Implementation."""
 import logging
-from typing import Any, Dict, List, Optional
+from typing import List, Optional
 
 from app.agents.planner.schemas import PlanOutput
 
@@ -24,6 +24,7 @@ class PlannerAgent:
         task_prompt: str,
         available_files: Optional[List[str]] = None,
         constraints: Optional[List[str]] = None,
+        context_notes: Optional[str] = None,
     ) -> PlanOutput:
         system_prompt = (
             "You are the Lead Technical Planner in the ReRun Autonomous Architecture.\n"
@@ -37,10 +38,13 @@ class PlannerAgent:
         files_str = ", ".join(available_files) if available_files else "None provided"
         constraints_str = ", ".join(constraints) if constraints else "Default sandbox constraints apply"
 
+        notes_block = f"\nInput data profile:\n{context_notes}\n" if context_notes else ""
+
         user_content = (
             f"User Objective: {task_prompt}\n"
             f"Available Files in Workspace: {files_str}\n"
-            f"Active Constraints: {constraints_str}\n\n"
+            f"Active Constraints: {constraints_str}\n"
+            f"{notes_block}\n"
             "Synthesize a comprehensive execution plan. Provide a highly detailed 'description' for every single subtask explaining exactly how to implement it, what libraries to use, and edge cases to consider."
         )
 

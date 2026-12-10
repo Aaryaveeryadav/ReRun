@@ -41,7 +41,7 @@ docker build -t rerun-sandbox:latest ./sandbox
 | Condition | Runner | Network isolation |
 |---|---|---|
 | `docker image inspect rerun-sandbox:latest` succeeds | `docker` | yes (`--network none` unless policy allows egress) |
-| Docker missing/unavailable **and** `ALLOW_LOCAL_FALLBACK_FOR_TESTING=true` | `local_isolated_fallback` | no (RLIMITs + disposable directory only) — dev/CI |
+| Docker missing/unavailable **and** the local fallback is enabled (default outside `ENVIRONMENT=production`, never in it) | `local_isolated_fallback` | no (RLIMITs + disposable directory only) — dev/CI |
 | neither | refuses to execute (`ExecutionRefused`) | — |
 
 `GET /health` reports which runner is active, plus the reason Docker is
@@ -94,8 +94,10 @@ docker build -t rerun-sandbox:latest ./sandbox
 docker compose up --build -d
 ```
 
-Set `ALLOW_LOCAL_FALLBACK_FOR_TESTING=false` in production so a missing sandbox
-image stops execution instead of degrading to the unconfined runner.
+The local fallback is **off by default when `ENVIRONMENT=production`**, so a
+missing sandbox image stops execution with `ExecutionRefused` instead of
+degrading to the unconfined runner. Setting
+`ALLOW_LOCAL_FALLBACK_FOR_TESTING=true` re-enables it explicitly (dev/CI only).
 
 Frontend available at `http://localhost:3000`.
 FastAPI documentation available at `http://localhost:8000/docs`.

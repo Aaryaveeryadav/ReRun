@@ -55,3 +55,22 @@ graph TD
    - Validates that runtime stdout contains quantitative outputs matching requested metrics (e.g. monthly revenue totals).
 4. **Scoring Function**:
    - Score $\in [0.0, 1.0]$. Each failure reduces score by $0.4$. A score of $1.0$ is required for completion.
+
+## Deliverable verification (added for uploaded inputs)
+
+Execution success is decided by exit code 0; **task success is not**. The
+validator additionally requires:
+
+| Check | Failure example |
+|---|---|
+| Required deliverable exists | plan says `sales_chart.png`, no file produced |
+| Size is plausible *for the format* | 3-byte PNG; a 107-byte CSV is fine |
+| Binary signature matches | `sales_chart.png` starts with `not a png` |
+| Prompt-named outputs exist | "generate report.md" but no `report.md` |
+| Requested calculations appear in stdout | "monthly revenue" with no numbers |
+| Uploaded inputs are actually referenced | chart rendered from invented sample data |
+
+The last check exists because a task can exit 0, emit a valid PNG, and still be
+wrong: the sandbox may never have opened the user's file. In that case the task
+fails with an explicit message naming the unused inputs, instead of reporting a
+fabricated success.

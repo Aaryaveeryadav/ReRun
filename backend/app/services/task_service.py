@@ -13,6 +13,8 @@ from app.database.models import TaskModel
 from app.database.repositories import TaskRepository
 from app.database.session import AsyncSessionLocal
 from app.schemas.enums import NetworkPolicy, TaskState
+from app.uploads.service import UploadService
+from app.uploads.validation import UploadValidationError
 
 # Concurrency limiter
 task_semaphore = asyncio.Semaphore(settings.MAX_CONCURRENT_TASKS)
@@ -30,8 +32,14 @@ class TaskService:
         max_retries: int = 3,
         network_policy: NetworkPolicy = NetworkPolicy.DISABLED,
         initial_files: Optional[list] = None,
+        upload_ids: Optional[list] = None,
     ) -> str:
         task_id = str(uuid.uuid4())
+
+        # Reject unknown upload references before a task row exists.
+        if upload_ids:
+            async with AsyncSessionLocal() as session:
+                await UploadService.validate_ids(upload_ids, session)
 
         async with AsyncSessionLocal() as session:
             repo = TaskRepository(session)
@@ -50,6 +58,7 @@ class TaskService:
                 max_retries=max_retries,
                 network_policy=network_policy,
                 initial_files=initial_files or [],
+                upload_ids=upload_ids or [],
             )
         )
         return task_id
@@ -61,9 +70,21 @@ class TaskService:
         max_retries: int,
         network_policy: NetworkPolicy,
         initial_files: list,
+        upload_ids: Optional[list] = None,
     ):
         async with task_semaphore:
             async with AsyncSessionLocal() as session:
+                uploads = []
+                if upload_ids:
+                    try:
+                        uploads = await UploadService.resolve_for_task(
+                            upload_ids, task_id, session
+                        )
+                    except UploadValidationError as exc:
+                        logger.error(f"Task {task_id}: upload resolution failed: {exc}")
+                        await TaskService._mark_interrupted(session, task_id, str(exc))
+                        return
+
                 orchestrator = MasterAgentOrchestrator(
                     task_id=task_id,
                     prompt=prompt,
@@ -71,6 +92,7 @@ class TaskService:
                     max_retries=max_retries,
                     network_policy=network_policy,
                     initial_files=initial_files,
+                    uploads=uploads,
                 )
                 active_tasks[task_id] = orchestrator
 

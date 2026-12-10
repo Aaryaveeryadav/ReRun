@@ -11,7 +11,7 @@ Demonstrates all 6 deliberate failure and recovery scenarios:
 import pytest
 from app.agents.master.orchestrator import MasterAgentOrchestrator
 from app.database.session import init_db
-from app.schemas.enums import ErrorType, FinalStatus, TaskState
+from app.schemas.enums import ErrorType, TaskState
 
 
 @pytest.fixture(autouse=True)
@@ -72,8 +72,6 @@ async def test_case_4_resource_violation_containment():
         prompt="Analyze data",
     )
     # Simulate an OOM killed run on Attempt 1
-    original_exec = orch.executor.execute_code
-
     async def mock_oom(*args, **kwargs):
         return {
             "status": "failed",

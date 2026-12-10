@@ -21,7 +21,7 @@ $$\text{UNDERSTAND} \rightarrow \text{PLAN} \rightarrow \text{DELEGATE} \rightar
 
 ### What ReRun Claims:
 - **Hierarchical Supervision**: A central Master Agent supervises execution states, lifecycle transitions, and stopping limits.
-- **Runtime-Guided Targeted Recovery**: An empirical 15-class error taxonomy providing differentiated repairs instead of blind regeneration.
+- **Runtime-Guided Targeted Recovery**: An empirical 17-class error taxonomy providing differentiated repairs instead of blind regeneration.
 - **Execution-History-Aware Memory**: Tracks code versions, parent diffs, and repeated error signatures to prevent circular repairs.
 - **Task-Level Semantic Verification**: Rigorously separates **Execution Success (Exit Code 0)** from **Task Completion** ($\text{Exit Code } 0 \neq \text{Task Success}$), detecting and resolving False Successes.
 - **Defense-in-Depth Sandboxing**: Multi-layered execution security combining static AST inspection, disposable Docker containers, kernel cgroups, and network isolation (`--network none`).
@@ -148,7 +148,34 @@ export GEMINI_API_KEY=...       # or OPENAI_API_KEY
 variable that is missing. A provider that cannot authenticate is logged at
 `ERROR` on startup instead of failing the first task opaquely.
 
-### 3.2 Persistent Task Memory
+### 3.2 Data Uploads
+
+Attach a CSV, JSON, TXT, Markdown or XLSX file to a task. Uploads are validated
+(type allowlist, size limit, sanitised names), stored under `uploads/<id>/`, and
+copied into the task workspace as read-only `inputs/<name>` files.
+
+```bash
+# 1. Upload
+curl -F "file=@sales.csv" http://localhost:8000/api/uploads
+# -> {"upload_id":"…","filename":"sales.csv","size_bytes":149,
+#     "profile":{"kind":"table","columns":[{"name":"date","dtype":"object"}, …],
+#                "row_count":6,"preview":[…]}}
+
+# 2. Reference it when submitting the task
+curl -X POST http://localhost:8000/api/tasks -H 'Content-Type: application/json' \
+  -d '{"prompt":"Analyze sales.csv and generate sales_chart.png",
+       "upload_ids":["<upload_id>"]}'
+```
+
+The model sees only a bounded profile (column names, types, a five-row preview,
+or a short text excerpt) — never the dataset itself. Generated code reads
+`inputs/<name>` inside the sandbox, where the file is mounted read-only. Limits
+are configurable via `MAX_UPLOAD_SIZE_BYTES` (default 10 MB) and
+`ALLOWED_UPLOAD_EXTENSIONS`; `GET /api/uploads/limits` advertises them to the UI.
+XLSX support requires `openpyxl`, which ships in `backend/requirements.txt` and in
+the sandbox image.
+
+### 3.3 Persistent Task Memory
 
 Validated solutions are stored in the `task_memory` table and reused for identical
 tasks when the project context is compatible. Reused code is always re-verified
