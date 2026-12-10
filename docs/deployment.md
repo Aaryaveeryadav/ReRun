@@ -14,8 +14,9 @@ ReRun is designed to be runnable immediately on developer workstations:
 .venv\Scripts\activate  # Windows
 # source .venv/bin/activate  # Linux/macOS
 
-# 2. Run Backend
-uvicorn backend.app.main:app --reload --port 8000
+# 2. Run Backend (from the repository root; puts backend/ on sys.path)
+python run.py
+# equivalent: uvicorn app.main:app --app-dir backend --port 8000 --reload
 
 # 3. In another terminal, run Frontend
 cd frontend

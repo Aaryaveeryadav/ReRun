@@ -16,7 +16,6 @@ os.chdir(root_dir)
 if __name__ == "__main__":
     import uvicorn
     from app.core.config import settings
-    from app.core.logging import logger
 
     parser = argparse.ArgumentParser(description="ReRun Backend Application Server")
     parser.add_argument("--host", type=str, default=settings.HOST, help="Host interface to bind")
@@ -36,4 +35,18 @@ if __name__ == "__main__":
         host=args.host,
         port=args.port,
         reload=args.reload,
+        # Watch source only. The reloader otherwise also observes the directories
+        # the application writes to (workspaces/, artifacts_store/, rerun.db), so
+        # every task restarts the server mid-execution and is left stuck in
+        # EXECUTING with no error.
+        reload_dirs=[str(backend_dir)] if args.reload else None,
+        reload_excludes=[
+            "workspaces/*",
+            "artifacts_store/*",
+            "*.db",
+            "*.db-journal",
+            "*.db-wal",
+        ]
+        if args.reload
+        else None,
     )
