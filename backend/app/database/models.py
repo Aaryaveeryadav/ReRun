@@ -1,6 +1,5 @@
 """SQLAlchemy Relational Database Models for ReRun."""
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
 import uuid
 
 from sqlalchemy import (
@@ -21,7 +20,6 @@ from sqlalchemy.orm import relationship
 from app.database.session import Base
 from app.schemas.enums import (
     ErrorType,
-    FinalStatus,
     MemoryMatchType,
     MemoryStatus,
     NetworkPolicy,
@@ -338,3 +336,24 @@ class TaskMemoryModel(Base):
         UniqueConstraint("task_key", "context_fingerprint", name="uq_task_memory_key_context"),
         Index("ix_task_memory_lookup", "task_key", "status"),
     )
+
+
+class UploadModel(Base):
+    """A user-supplied data file that tasks can read inside the sandbox."""
+
+    __tablename__ = "uploads"
+
+    id = Column(String(32), primary_key=True)
+    original_filename = Column(String(255), nullable=False)
+    stored_filename = Column(String(255), nullable=False)
+    # Relative to settings.UPLOAD_DIR: absolute paths never leave the server.
+    storage_path = Column(String(512), nullable=False)
+    content_type = Column(String(128), default="application/octet-stream")
+    size_bytes = Column(Integer, default=0, nullable=False)
+    sha256 = Column(String(64), nullable=True)
+    profile_json = Column(JSON, default=dict)
+    # First task that used the file; uploads stay reusable for later tasks.
+    task_id = Column(String(36), nullable=True, index=True)
+    created_at = Column(DateTime, default=get_utc_now)
+
+    __table_args__ = (Index("ix_uploads_created_at", "created_at"),)

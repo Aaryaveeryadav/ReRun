@@ -1,6 +1,6 @@
 """History-Aware Debug and Recovery Agent."""
 import json
-from typing import Any, Dict, List, Optional
+from typing import Optional
 
 from app.agents.master.context import TaskContext
 from app.agents.recovery.schemas import RecoveryDecision
@@ -84,6 +84,9 @@ class RecoveryAgent:
             "latest_exit_code": latest_exec.exit_code if latest_exec else 1,
             "latest_stderr": latest_exec.stderr if latest_exec else "",
             "latest_stdout": latest_exec.stdout if latest_exec else "",
+            # Uploaded inputs are read-only files that already exist in the
+            # workspace; a repair must keep reading them, never invent data.
+            "available_input_files": list(getattr(context, "files_available", []) or []),
             "diagnosed_error_type": latest_error.error_type.value if latest_error else "UNKNOWN_ERROR",
             "diagnosed_error_message": latest_error.error_message if latest_error else "",
             "failing_line": latest_error.failing_line if latest_error else "",

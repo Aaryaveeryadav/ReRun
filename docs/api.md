@@ -62,6 +62,17 @@
   }
   ```
 
+Additional fields on the task detail payload (used by the dashboard's
+"Inputs, Runs & Verification Detail" panel):
+
+| Field | Meaning |
+|---|---|
+| `uploads[]` | `{upload_id, filename, size_bytes}` attached to the task (no paths) |
+| `executions[]` | per-attempt `exit_code`, `duration_ms`, `oom_killed`, `timeout`, 600-char stdout/stderr excerpts |
+| `validation_passed` / `validation_score` | result of the semantic validator |
+| `validation_failures[]` | human-readable reasons a run did **not** count as success |
+
+
 ### 1.3 Cancel Task (Human Override)
 `POST /api/tasks/{task_id}/cancel`
 - **Response**:
@@ -79,7 +90,35 @@
 
 ---
 
-### 1.5 Persistent Task Memory
+### 1.5 Upload a Data File
+
+`POST /api/uploads` (multipart/form-data, field `file`)
+
+```bash
+curl -F "file=@sales.csv" http://localhost:8000/api/uploads
+```
+
+| Field | Meaning |
+|---|---|
+| `upload_id` | Server-generated id (32 hex chars) |
+| `filename` | Sanitised basename actually stored |
+| `size_bytes` / `content_type` | Validated size and derived MIME type |
+| `profile` | Bounded description (columns/dtypes/preview, JSON structure, or text excerpt) |
+
+Errors: `400` unsupported type, empty file, invalid name; `413` over
+`MAX_UPLOAD_SIZE_BYTES`. No filesystem path is ever returned.
+
+Related endpoints:
+- `GET /api/uploads/limits` — accepted extensions and maximum size.
+- `GET /api/uploads` — recent uploads.
+- `GET /api/uploads/{upload_id}` — one upload.
+- `DELETE /api/uploads/{upload_id}` — remove record and file.
+- `POST /api/tasks/upload` — legacy alias of `POST /api/uploads`.
+
+Pass `upload_ids` (a list) in the task submission body to make the files
+available to the sandbox as read-only `inputs/<name>`.
+
+### 1.6 Persistent Task Memory
 
 `GET /api/memory?limit=25&offset=0&status=VALIDATED`
 - Returns the reuse cache plus aggregate statistics.

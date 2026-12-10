@@ -1,7 +1,7 @@
 """17-State Finite State Machine Engine with Strict Transition Validation."""
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Set
 
 # pyrefly: ignore [missing-import]
 from app.schemas.enums import TaskState

@@ -1,18 +1,34 @@
 """FastAPI Routes for Task Lifecycle Management."""
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, status
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
-from app.database.models import CodeVersionModel, TaskEventModel, TaskModel, ValidationModel
+from app.database.models import TaskModel, ValidationModel
 from app.database.repositories import TaskRepository
 from app.database.session import get_db_session
 from app.schemas.enums import EventType, TaskState
-from app.schemas.task import ArtifactSummary, CodeVersionSummary, TaskCreateRequest, TaskResponse
+from app.schemas.task import (
+    ArtifactSummary,
+    CodeVersionSummary,
+    ExecutionSummary,
+    TaskCreateRequest,
+    TaskResponse,
+    UploadSummary,
+)
 from app.services.task_service import TaskService
+from app.uploads.service import UploadService
+from app.uploads.validation import UploadValidationError
 
 router = APIRouter(prefix="/tasks", tags=["Tasks"])
+
+
+def _latest_per_filename(artifacts):
+    """One entry per filename: retries re-archive the same deliverable."""
+    latest = {}
+    for artifact in artifacts:
+        latest[artifact.filename] = artifact
+    return list(latest.values())
 
 _MEMORY_EVENTS = {
     EventType.MEMORY_LOOKUP.value,
@@ -71,12 +87,16 @@ def _summarize_memory_events(events) -> tuple:
 @router.post("", status_code=status.HTTP_202_ACCEPTED)
 async def create_task(req: TaskCreateRequest):
     """Submits a new task for asynchronous autonomous execution."""
-    task_id = await TaskService.create_and_spawn_task(
-        prompt=req.prompt,
-        max_retries=req.max_retries,
-        network_policy=req.network_policy,
-        initial_files=req.initial_files,
-    )
+    try:
+        task_id = await TaskService.create_and_spawn_task(
+            prompt=req.prompt,
+            max_retries=req.max_retries,
+            network_policy=req.network_policy,
+            initial_files=req.initial_files,
+            upload_ids=req.upload_ids,
+        )
+    except UploadValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {
         "task_id": task_id,
         "status": "accepted",
@@ -146,6 +166,11 @@ async def get_task(task_id: str, db: AsyncSession = Depends(get_db_session)):
     val_stmt = select(ValidationModel).where(ValidationModel.task_id == task_id).order_by(desc(ValidationModel.attempt))
     latest_val = (await db.execute(val_stmt)).scalars().first()
 
+    # Execution + input records are part of the answer: "it exited 0" is not
+    # enough, so the client can inspect every attempt and the files it consumed.
+    executions = await repo.get_executions(task_id)
+    task_uploads = await repo.get_uploads(task_id)
+
     # Reconstruct the task-memory decision from the persisted event stream
     events = await repo.get_task_events(task_id)
     memory_info, reused_from_memory = _summarize_memory_events(events)
@@ -170,7 +195,7 @@ async def get_task(task_id: str, db: AsyncSession = Depends(get_db_session)):
                 storage_path=a.storage_path,
                 sha256_hash=a.sha256_hash,
             )
-            for a in artifacts
+            for a in _latest_per_filename(artifacts)
         ],
         code_versions=[
             CodeVersionSummary(
@@ -187,6 +212,27 @@ async def get_task(task_id: str, db: AsyncSession = Depends(get_db_session)):
         latest_code=code_vers[-1].source_code if code_vers else None,
         validation_passed=latest_val.passed if latest_val else False,
         validation_score=latest_val.score if latest_val else None,
+        validation_failures=(latest_val.failures_json or []) if latest_val else [],
+        executions=[
+            ExecutionSummary(
+                attempt=e.attempt,
+                exit_code=e.exit_code,
+                duration_ms=e.duration_ms or 0.0,
+                oom_killed=bool(e.oom_killed),
+                timeout=bool(e.timeout),
+                stderr_excerpt=(e.stderr or "")[:600] or None,
+                stdout_excerpt=(e.stdout or "")[:600] or None,
+            )
+            for e in executions
+        ],
+        uploads=[
+            UploadSummary(
+                upload_id=u.id,
+                filename=u.original_filename,
+                size_bytes=u.size_bytes or 0,
+            )
+            for u in task_uploads
+        ],
         reused_from_memory=reused_from_memory,
         memory=memory_info,
     )
@@ -219,20 +265,32 @@ async def get_task_events(task_id: str, db: AsyncSession = Depends(get_db_sessio
     ]
 
 
-@router.post("/upload")
-async def upload_dataset(file: UploadFile = File(...)):
-    """Uploads a dataset or input file into the shared uploads repository."""
-    upload_dir = settings.WORKSPACE_DIR / "uploads"
-    upload_dir.mkdir(parents=True, exist_ok=True)
-    target_path = upload_dir / file.filename
+@router.post("/upload", status_code=status.HTTP_201_CREATED)
+async def upload_dataset(
+    file: UploadFile = File(...),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Legacy alias for ``POST /api/uploads``.
 
-    with open(target_path, "wb") as f:
-        content = await file.read()
-        f.write(content)
-
+    Kept for compatibility. It no longer writes to a caller-named path: the
+    filename is sanitised, the type and size are enforced, and no server path is
+    returned.
+    """
+    try:
+        record = await UploadService.create(file, session)
+    except UploadValidationError as exc:
+        message = str(exc)
+        raise HTTPException(
+            status_code=(
+                413
+                if "exceeds" in message.lower()
+                else status.HTTP_400_BAD_REQUEST
+            ),
+            detail=message,
+        ) from exc
     return {
-        "filename": file.filename,
-        "size_bytes": len(content),
-        "path": str(target_path),
-        "message": "File successfully uploaded."
+        "upload_id": record.id,
+        "filename": record.original_filename,
+        "size_bytes": record.size_bytes,
+        "message": "File uploaded. Pass this upload_id when creating the task.",
     }

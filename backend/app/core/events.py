@@ -1,7 +1,7 @@
 """Asynchronous In-Memory Event Bus for Real-time Task Updates."""
 import asyncio
 from collections import defaultdict
-from typing import Any, Callable, Dict, List, Set
+from typing import Any, Dict, Set
 
 from app.core.logging import logger
 

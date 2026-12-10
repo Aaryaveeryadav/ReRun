@@ -1,8 +1,8 @@
 """Application Settings and Configuration."""
 from pathlib import Path
 from typing import List, Optional
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from pydantic import Field
 
 from app.schemas.enums import NetworkPolicy
 
@@ -38,6 +38,18 @@ class Settings(BaseSettings):
     MAX_CPU_CORES: float = Field(default=1.0, description="Max CPU quota")
     MAX_OUTPUT_SIZE_BYTES: int = Field(default=524288, description="Max output stream bytes (512 KB)")
     MAX_FILE_SIZE_BYTES: int = Field(default=52428800, description="Max file size for artifacts (50 MB)")
+    UPLOAD_DIR: Path = Field(
+        default_factory=lambda: Path(__file__).resolve().parents[3] / "uploads",
+        description="Where user-uploaded data files are stored",
+    )
+    MAX_UPLOAD_SIZE_BYTES: int = Field(
+        default=10 * 1024 * 1024,
+        description="Largest accepted user upload (bytes)",
+    )
+    ALLOWED_UPLOAD_EXTENSIONS: str = Field(
+        default=".csv,.json,.txt,.md,.markdown,.xlsx",
+        description="Comma-separated list of accepted upload extensions",
+    )
     MAX_RETRIES: int = Field(default=3, description="Max repair attempts before stopping")
     REPEATED_FAILURE_THRESHOLD: int = Field(default=2, description="Consecutive identical failures before replan/stop")
     NETWORK_POLICY: NetworkPolicy = NetworkPolicy.DISABLED
@@ -52,10 +64,29 @@ class Settings(BaseSettings):
                     "host. Required when the backend itself runs in a container "
                     "(bind mounts are resolved on the host, not in this container).",
     )
-    ALLOW_LOCAL_FALLBACK_FOR_TESTING: bool = Field(
-        default=True,
-        description="Strictly for offline CI and dev testing when Docker daemon is not active. Never used for untrusted production workloads."
+    ALLOW_LOCAL_FALLBACK_FOR_TESTING: Optional[bool] = Field(
+        default=None,
+        description=(
+            "Run generated code in an in-process subprocess when the Docker sandbox "
+            "is unavailable. Never used for untrusted workloads: it has no network "
+            "namespace isolation. Defaults to True only outside production; unset it "
+            "in production to get a hard 'no confined runner' refusal instead."
+        ),
     )
+
+    @model_validator(mode="after")
+    def _resolve_local_fallback_default(self):
+        """Dev/CI may fall back to the local runner; production must opt in.
+
+        Running model-generated code without the container is the one privilege
+        drop this platform cannot make silently, so the default is derived from
+        the environment instead of a hard-coded ``True``.
+        """
+        if self.ALLOW_LOCAL_FALLBACK_FOR_TESTING is None:
+            self.ALLOW_LOCAL_FALLBACK_FOR_TESTING = (
+                self.ENVIRONMENT.strip().lower() in {"development", "dev", "test", "testing", "ci"}
+            )
+        return self
 
     # Persistent Task Memory
     PROJECT_KEY: str = Field(

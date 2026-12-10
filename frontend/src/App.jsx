@@ -6,6 +6,7 @@ import LiveLogs from "./components/LiveLogs";
 import CodeViewer from "./components/CodeViewer";
 import MetricsPanel from "./components/MetricsPanel";
 import ValidationDeliverables from "./components/ValidationDeliverables";
+import RunDetails from "./components/RunDetails";
 import BenchmarkPanel from "./components/BenchmarkPanel";
 import MemoryIndicator from "./components/MemoryIndicator";
 import { submitTask, fetchTask, fetchTasks, cancelTask, WS_BASE } from "./services/api";
@@ -88,11 +89,11 @@ export default function App() {
     };
   }, [currentTaskId]);
 
-  const handleTaskSubmit = async (prompt, maxRetries, networkPolicy) => {
+  const handleTaskSubmit = async (prompt, maxRetries, networkPolicy, uploadIds = []) => {
     setIsSubmitting(true);
     setEvents([]);
     try {
-      const res = await submitTask(prompt, maxRetries, networkPolicy);
+      const res = await submitTask(prompt, maxRetries, networkPolicy, uploadIds);
       setCurrentTaskId(res.task_id);
     } catch (err) {
       alert("Task submission error: " + err.message);
@@ -148,6 +149,15 @@ export default function App() {
               <MemoryIndicator
                 memory={taskData?.memory}
                 reused={taskData?.reused_from_memory}
+              />
+            )}
+
+            {/* Uploads, sandbox runs and verification failures */}
+            {currentTaskId && (
+              <RunDetails
+                uploads={taskData?.uploads || []}
+                executions={taskData?.executions || []}
+                validationFailures={taskData?.validation_failures || []}
               />
             )}
 

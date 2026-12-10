@@ -17,6 +17,19 @@ class ErrorClassifier:
         (ErrorType.CPU_LIMIT, [r"CPU time limit exceeded"]),
         (ErrorType.SYNTAX_ERROR, [r"SyntaxError", r"IndentationError", r"TabError"]),
         (ErrorType.IMPORT_ERROR, [r"ModuleNotFoundError", r"ImportError"]),
+        # Installation/version problems are distinct from a bad import statement:
+        # they need a dependency change, not a code change.
+        (
+            ErrorType.DEPENDENCY_ERROR,
+            [
+                r"Could not find a version that satisfies",
+                r"No matching distribution found",
+                r"DistributionNotFound",
+                r"pkg_resources\.DistributionNotFound",
+                r"VersionConflict",
+                r"requires .* which is not installed",
+            ],
+        ),
         (ErrorType.KEY_ERROR, [r"KeyError"]),
         (ErrorType.INDEX_ERROR, [r"IndexError"]),
         (ErrorType.NAME_ERROR, [r"NameError", r"UnboundLocalError"]),

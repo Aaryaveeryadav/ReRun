@@ -24,11 +24,16 @@ from app.core.logging import logger
 from app.database.models import TaskModel
 from app.database.repositories import TaskRepository
 from app.execution.engine import ExecutionEngine
+from app.uploads.profiles import prompt_notes
 from app.memory.context import MemoryContext, build_memory_context, task_key, normalize_task
 from app.memory.service import TaskMemoryService
 from app.observation.observer import ObservationReport, RuntimeObserver
 from app.schemas.enums import AgentType, ErrorType, EventType, FinalStatus, NetworkPolicy, TaskState
 from app.security.policy import SecurityPolicyEngine
+
+
+class UploadStagingError(RuntimeError):
+    """An upload referenced by the task could not be staged read-only."""
 
 
 class MasterAgentOrchestrator:
@@ -57,6 +62,7 @@ class MasterAgentOrchestrator:
         max_retries: Optional[int] = None,
         network_policy: NetworkPolicy = NetworkPolicy.DISABLED,
         initial_files: Optional[List[str]] = None,
+        uploads: Optional[List[Any]] = None,
         memory_service: Optional[TaskMemoryService] = None,
         memory_enabled: bool = True,
     ):
@@ -67,6 +73,11 @@ class MasterAgentOrchestrator:
         self.max_retries = max_retries or settings.MAX_RETRIES
         self.network_policy = network_policy
         self.initial_files = initial_files or []
+        # User-supplied data files (UploadModel instances), materialised read-only
+        # into <workspace>/inputs before planning so the coder can reference them.
+        self.uploads = uploads or []
+        self.dataset_notes: str = ""
+        self.input_paths: List[str] = []
 
         # Master-managed Context & State Machine
         self.context = TaskContext(
@@ -173,6 +184,7 @@ class MasterAgentOrchestrator:
         self._prepare_workspace()
 
         try:
+            await self._materialize_uploads()
             llm = self._llm()
             self.context.is_coding_task = await self._classify_task(llm)
             logger.info(f"Task {self.task_id} classified as coding task: {self.context.is_coding_task}")
@@ -185,6 +197,17 @@ class MasterAgentOrchestrator:
             else:
                 await self._run_non_coding_task(llm)
 
+        except UploadStagingError as e:
+            logger.error(f"Task {self.task_id}: {e}")
+            if not self.fsm.is_terminal:
+                await self._transition(TaskState.FAILED, reason=str(e))
+                if self.repo:
+                    await self.repo.update_task_state(
+                        task_id=self.task_id,
+                        state=TaskState.FAILED,
+                        final_status=FinalStatus.FAILED_AFTER_RETRIES.value,
+                        error_message=str(e),
+                    )
         except Exception as e:
             logger.error(f"Unexpected Master Agent orchestration exception: {e}", exc_info=True)
             if not self.fsm.is_terminal:
@@ -202,6 +225,64 @@ class MasterAgentOrchestrator:
         await self._persist_duration()
 
         return self.context.to_summary_dict()
+
+    # ------------------------------------------------------------------ uploads
+    async def _materialize_uploads(self) -> None:
+        """Copies uploaded inputs into the workspace as read-only files.
+
+        Runs after the workspace is recreated (which wipes previous contents) and
+        before memory lookup, so the context fingerprint and the prompts both see
+        the same file list.
+        """
+        if not self.uploads:
+            return
+
+        from app.uploads.service import UploadService
+
+        profiles: List[Dict[str, Any]] = []
+        failures: List[str] = []
+        for record in self.uploads:
+            try:
+                relative = UploadService.materialize(record, self.workspace)
+            except Exception as exc:
+                # Never continue silently: the prompt would promise an input that
+                # does not exist, and the run would either crash or fake its way
+                # to a plausible-looking answer.
+                logger.error(
+                    f"Task {self.task_id}: could not stage upload "
+                    f"{getattr(record, 'filename', getattr(record, 'id', '?'))}: {exc}"
+                )
+                failures.append(f"{getattr(record, 'filename', 'upload')}: {exc}")
+                continue
+            self.input_paths.append(relative)
+            if relative not in self.context.files_available:
+                self.context.files_available.append(relative)
+            profiles.append(record.profile_json or {})
+
+        if failures:
+            await self._record_and_publish(
+                EventType.TASK_FAILED,
+                {"stage": "upload_staging", "failures": failures},
+                agent_name=AgentType.MASTER.value,
+            )
+            raise UploadStagingError(
+                "Could not make the uploaded file(s) available to the sandbox: "
+                + "; ".join(failures)
+            )
+
+        self.dataset_notes = prompt_notes(profiles)
+        if self.input_paths:
+            logger.info(
+                f"Task {self.task_id}: staged read-only inputs {self.input_paths}"
+            )
+            await self._record_and_publish(
+                EventType.INPUTS_STAGED,
+                {
+                    "inputs": self.input_paths,
+                    "files": [p.get("filename") for p in profiles],
+                },
+                agent_name=AgentType.MASTER.value,
+            )
 
     # ---------------------------------------------------------------- task kinds
     async def _run_non_coding_task(self, llm):
@@ -249,6 +330,7 @@ class MasterAgentOrchestrator:
             task_prompt=self.prompt,
             plan=self.context.plan,
             available_files=self.context.files_available,
+            context_notes=self.dataset_notes or None,
         )
         self.context.generation_tokens_used += int(getattr(self.coder, "last_usage_tokens", 0) or 0)
 
@@ -472,6 +554,7 @@ class MasterAgentOrchestrator:
             plan_out = await self.planner.plan(
                 task_prompt=self.prompt,
                 available_files=self.context.files_available,
+                context_notes=self.dataset_notes or None,
             )
             self.context.generation_tokens_used += int(getattr(self.planner, "last_usage_tokens", 0) or 0)
             candidate_plans.append(plan_out)
@@ -565,6 +648,7 @@ class MasterAgentOrchestrator:
                 entrypoint=cv.entrypoint if cv else "main.py",
                 workspace_dir=self.workspace,
                 network_policy=self.network_policy,
+                input_files=self.input_paths or None,
             )
 
             # ---- OBSERVING -----------------------------------------------------
@@ -652,6 +736,7 @@ class MasterAgentOrchestrator:
             task_prompt=self.prompt,
             plan=self.context.plan,
             available_files=self.context.files_available,
+            context_notes=self.dataset_notes or None,
         )
         self.context.generation_tokens_used += int(getattr(self.coder, "last_usage_tokens", 0) or 0)
         cv = self.context.add_code_version(

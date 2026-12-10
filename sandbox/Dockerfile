@@ -34,7 +34,8 @@ RUN apt-get update \
 RUN pip install --no-cache-dir \
         "pandas>=2.2,<3" \
         "numpy>=2.0,<3" \
-        "matplotlib>=3.9,<4"
+        "matplotlib>=3.9,<4" \
+        "openpyxl>=3.1,<4"
 
 # The runner must be readable/executable by the arbitrary UID the host engine
 # maps in (never assume the image's own user).
