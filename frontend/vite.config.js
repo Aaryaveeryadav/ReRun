@@ -4,4 +4,20 @@ import { defineConfig } from 'vite'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  server: {
+    host: true,
+    port: 5173,
+    // Dev servers are reached through a dynamic preview hostname (and sandboxes
+    // front them with their own domain), so Vite's host allowlist must not reject
+    // them. This only affects `vite dev`; it is not part of the production build.
+    allowedHosts: true,
+    // The app calls same-origin `/api/...`. In production FastAPI serves both the
+    // SPA and the API; in dev Vite has to forward those calls to the backend.
+    proxy: {
+      '/api': {
+        target: process.env.VITE_API_TARGET || 'http://127.0.0.1:8000',
+        changeOrigin: true,
+      },
+    },
+  },
 })
