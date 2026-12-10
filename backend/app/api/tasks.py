@@ -8,11 +8,64 @@ from app.core.config import settings
 from app.database.models import CodeVersionModel, TaskEventModel, TaskModel, ValidationModel
 from app.database.repositories import TaskRepository
 from app.database.session import get_db_session
-from app.schemas.enums import TaskState
+from app.schemas.enums import EventType, TaskState
 from app.schemas.task import ArtifactSummary, CodeVersionSummary, TaskCreateRequest, TaskResponse
 from app.services.task_service import TaskService
 
 router = APIRouter(prefix="/tasks", tags=["Tasks"])
+
+_MEMORY_EVENTS = {
+    EventType.MEMORY_LOOKUP.value,
+    EventType.MEMORY_HIT.value,
+    EventType.MEMORY_MISS.value,
+    EventType.MEMORY_REUSE_SUCCEEDED.value,
+    EventType.MEMORY_REUSE_FAILED.value,
+    EventType.MEMORY_STORED.value,
+    EventType.MEMORY_INVALIDATED.value,
+}
+
+
+def _summarize_memory_events(events) -> tuple:
+    """Derives (memory_summary, reused_from_memory) from persisted task events."""
+    relevant = [e for e in events if e.event_type in _MEMORY_EVENTS]
+    if not relevant:
+        return None, False
+
+    summary: Dict[str, Any] = {
+        "decision": None,
+        "entry_id": None,
+        "match_type": None,
+        "reuse_succeeded": False,
+        "reuse_failed": False,
+        "stored_entry_id": None,
+        "tokens_saved_estimate": None,
+        "required_generation": True,
+    }
+
+    for event in relevant:
+        details = event.details_json or {}
+        if event.event_type == EventType.MEMORY_LOOKUP.value:
+            summary["decision"] = "lookup"
+        elif event.event_type == EventType.MEMORY_HIT.value:
+            summary["decision"] = "hit"
+            summary["entry_id"] = details.get("entry_id")
+            summary["match_type"] = details.get("match_type")
+            summary["tokens_saved_estimate"] = details.get("tokens_saved_estimate")
+        elif event.event_type == EventType.MEMORY_MISS.value:
+            summary["decision"] = "miss"
+            summary["reasons"] = details.get("reasons", [])
+        elif event.event_type == EventType.MEMORY_REUSE_SUCCEEDED.value:
+            summary["reuse_succeeded"] = True
+            summary["required_generation"] = False
+            summary["tokens_saved_estimate"] = details.get("tokens_saved_estimate")
+        elif event.event_type == EventType.MEMORY_REUSE_FAILED.value:
+            summary["reuse_failed"] = True
+            summary["stale_reason"] = details.get("reason")
+            summary["stale_outcome"] = details.get("outcome")
+        elif event.event_type == EventType.MEMORY_STORED.value:
+            summary["stored_entry_id"] = details.get("entry_id")
+
+    return summary, bool(summary["reuse_succeeded"])
 
 
 @router.post("", status_code=status.HTTP_202_ACCEPTED)
@@ -93,6 +146,10 @@ async def get_task(task_id: str, db: AsyncSession = Depends(get_db_session)):
     val_stmt = select(ValidationModel).where(ValidationModel.task_id == task_id).order_by(desc(ValidationModel.attempt))
     latest_val = (await db.execute(val_stmt)).scalars().first()
 
+    # Reconstruct the task-memory decision from the persisted event stream
+    events = await repo.get_task_events(task_id)
+    memory_info, reused_from_memory = _summarize_memory_events(events)
+
     return TaskResponse(
         task_id=task.id,
         prompt=task.prompt,
@@ -130,6 +187,8 @@ async def get_task(task_id: str, db: AsyncSession = Depends(get_db_session)):
         latest_code=code_vers[-1].source_code if code_vers else None,
         validation_passed=latest_val.passed if latest_val else False,
         validation_score=latest_val.score if latest_val else None,
+        reused_from_memory=reused_from_memory,
+        memory=memory_info,
     )
 
 

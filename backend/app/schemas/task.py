@@ -48,3 +48,5 @@ class TaskResponse(BaseModel):
     latest_code: Optional[str] = None
     validation_passed: bool = False
     validation_score: Optional[float] = None
+    reused_from_memory: bool = False
+    memory: Optional[Dict[str, Any]] = None

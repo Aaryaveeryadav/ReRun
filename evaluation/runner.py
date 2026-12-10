@@ -53,10 +53,14 @@ class BenchmarkRunner:
             self.results["Baseline_B"].append(res_b)
 
             # 3. Run ReRun
+            # Task memory is disabled for the benchmark: the comparison measures
+            # generate/repair behaviour, and a cache hit would skip exactly the
+            # work being measured (and change results on a second run).
             rerun_orch = MasterAgentOrchestrator(
                 task_id=f"rerun_{t_id}",
                 prompt=desc,
                 max_retries=3,
+                memory_enabled=False,
             )
             res_rerun = await rerun_orch.run()
             self.results["ReRun"].append({

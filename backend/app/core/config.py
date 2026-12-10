@@ -51,6 +51,27 @@ class Settings(BaseSettings):
         description="Strictly for offline CI and dev testing when Docker daemon is not active. Never used for untrusted production workloads."
     )
 
+    # Persistent Task Memory
+    PROJECT_KEY: str = Field(
+        default="rerun-default",
+        description="Project identity used for task-memory compatibility checks. "
+                    "Deployers must set this per project.",
+    )
+    MEMORY_ENABLED: bool = Field(
+        default=True, description="Enable reuse of previously validated solutions."
+    )
+    MEMORY_MAX_CANDIDATES: int = Field(
+        default=25, description="Max memory rows inspected per lookup (indexed, bounded)."
+    )
+    MEMORY_MIN_SIMILARITY: float = Field(
+        default=0.92, description="Minimum similarity for near-duplicate reuse."
+    )
+    MEMORY_SEMANTIC_REUSE_ENABLED: bool = Field(
+        default=False,
+        description="Only meaningful when a local deterministic similarity function is "
+                    "injected; the repository ships no embedding model.",
+    )
+
     # LLM Settings
     LLM_PROVIDER: str = Field(default="gemini", description="mock, openai, gemini, or ollama")
     LLM_MODEL: str = "gemini-3.6-flash"

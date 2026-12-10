@@ -25,6 +25,7 @@ $$\text{UNDERSTAND} \rightarrow \text{PLAN} \rightarrow \text{DELEGATE} \rightar
 - **Execution-History-Aware Memory**: Tracks code versions, parent diffs, and repeated error signatures to prevent circular repairs.
 - **Task-Level Semantic Verification**: Rigorously separates **Execution Success (Exit Code 0)** from **Task Completion** ($\text{Exit Code } 0 \neq \text{Task Success}$), detecting and resolving False Successes.
 - **Defense-in-Depth Sandboxing**: Multi-layered execution security combining static AST inspection, disposable Docker containers, kernel cgroups, and network isolation (`--network none`).
+- **Persistent Task Memory**: A previously validated solution is reused — skipping planning and generation — when the same task recurs in a compatible project/environment context. Reused code is still re-checked by security, re-executed in the sandbox, and re-validated before it can be reported as success; entries that fail are marked stale.
 
 ### What ReRun Does NOT Claim:
 - It is *not* "the first autonomous coding agent" (autonomous coding, self-debugging, and sandboxing already exist in research and industry).
@@ -117,6 +118,24 @@ npm run dev
 ```
 Open `http://localhost:5173` to access the live dashboard.
 
+### 3.1 Persistent Task Memory
+
+Validated solutions are stored in the `task_memory` table and reused for identical
+tasks when the project context is compatible. Reused code is always re-verified
+through security, sandbox execution and task validation before it is reported as
+success.
+
+```bash
+# Inspect the reuse cache
+curl http://localhost:8000/api/memory
+
+# Reject an entry so it is never reused
+curl -X POST http://localhost:8000/api/memory/<entry_id>/invalidate
+```
+
+Configure with `PROJECT_KEY`, `MEMORY_ENABLED`, `MEMORY_MAX_CANDIDATES`, and
+`MEMORY_MIN_SIMILARITY`. Full design: [docs/task-memory.md](docs/task-memory.md).
+
 ### 4. Running the Test Suite
 ```powershell
 .\.venv\Scripts\pytest backend/tests -v
@@ -158,8 +177,9 @@ rerun/
 │   │   │   ├── recovery/            # History-aware Debug & Recovery Agent
 │   │   │   └── validator/           # Task Validation & False-Success Detector
 │   │   ├── security/                # AST static policy & path traversal guard
-│   │   ├── execution/               # Docker Sandbox & Dev Fallback Runner
+│   │   ├── execution/               # Sandboxed Execution Engine (Docker + isolated fallback)
 │   │   ├── observation/             # Runtime Observer & 15-class Error Classifier
+│   │   ├── memory/                  # Persistent task memory (context, store, reuse service)
 │   │   ├── llm/                     # Multi-provider LLM abstraction (Mock/OpenAI)
 │   │   ├── database/                # SQLAlchemy async models & session
 │   │   └── main.py                  # FastAPI entrypoint

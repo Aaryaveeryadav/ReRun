@@ -68,6 +68,10 @@ class TaskStateMachine:
         TaskState.SECURITY_CHECK: {
             TaskState.EXECUTING,
             TaskState.BLOCKED,
+            # Only used when a *memory-reused* solution is rejected by policy:
+            # the stored artefact is discarded and the task replans normally.
+            # Freshly generated code still hard-blocks (BLOCKED -> FAILED).
+            TaskState.REPLANNING,
             TaskState.CANCELLED,
         },
         TaskState.EXECUTING: {

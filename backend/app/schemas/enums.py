@@ -63,6 +63,21 @@ class AgentType(str, Enum):
     VALIDATOR = "task_validator"
 
 
+class MemoryStatus(str, Enum):
+    """Lifecycle status of a persistent task-memory entry."""
+    UNVALIDATED = "UNVALIDATED"   # stored for audit only, never reusable
+    VALIDATED = "VALIDATED"       # passed sandbox + task validation, reusable
+    STALE = "STALE"               # previously valid, failed re-verification
+    REJECTED = "REJECTED"         # explicitly invalidated by an operator
+
+
+class MemoryMatchType(str, Enum):
+    """How a memory entry was matched to the incoming task."""
+    EXACT = "exact"           # identical normalized task key
+    SEMANTIC = "semantic"     # supported similarity >= threshold
+    NONE = "none"
+
+
 class EventType(str, Enum):
     """WebSocket / SSE Real-time Events."""
     TASK_CREATED = "task_created"
@@ -70,6 +85,13 @@ class EventType(str, Enum):
     PLANNING_STARTED = "planning_started"
     PLAN_GENERATED = "plan_generated"
     CODE_GENERATED = "code_generated"
+    MEMORY_LOOKUP = "memory_lookup"
+    MEMORY_HIT = "memory_hit"
+    MEMORY_MISS = "memory_miss"
+    MEMORY_REUSE_SUCCEEDED = "memory_reuse_succeeded"
+    MEMORY_REUSE_FAILED = "memory_reuse_failed"
+    MEMORY_STORED = "memory_stored"
+    MEMORY_INVALIDATED = "memory_invalidated"
     SECURITY_CHECK_STARTED = "security_check_started"
     SECURITY_CHECK_PASSED = "security_check_passed"
     SECURITY_VIOLATION = "security_violation"

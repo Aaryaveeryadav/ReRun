@@ -13,6 +13,8 @@ class CodingAgent:
 
     def __init__(self, llm_provider: Optional[BaseLLMProvider] = None):
         self.llm = llm_provider or get_llm_provider()
+        # Tokens reported by the provider for the most recent generation (0 = unreported).
+        self.last_usage_tokens: int = 0
 
     async def generate_code(
         self,
@@ -42,6 +44,7 @@ class CodingAgent:
             prompt=str(prompt_payload),
             system_prompt=system_prompt,
         )
+        self.last_usage_tokens = int(getattr(resp, "tokens_used", 0) or 0)
 
         data = resp.structured or {}
         if "code" not in data:

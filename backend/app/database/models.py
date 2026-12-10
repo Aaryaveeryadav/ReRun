@@ -3,11 +3,30 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 import uuid
 
-from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String, Text, JSON
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Column,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import relationship
 
 from app.database.session import Base
-from app.schemas.enums import ErrorType, FinalStatus, NetworkPolicy, TaskState
+from app.schemas.enums import (
+    ErrorType,
+    FinalStatus,
+    MemoryMatchType,
+    MemoryStatus,
+    NetworkPolicy,
+    TaskState,
+)
 
 
 def get_uuid() -> str:
@@ -260,3 +279,62 @@ class TaskEventModel(Base):
     timestamp = Column(DateTime, default=get_utc_now)
 
     task = relationship("TaskModel", back_populates="events")
+
+
+# ---------------------------------------------------------------------------
+# Persistent Task Memory
+# ---------------------------------------------------------------------------
+class TaskMemoryModel(Base):
+    """A previously validated solution that can be reused for identical tasks.
+
+    Rows are only written after the Task Validation Agent confirmed the solution
+    actually satisfied the task in a compatible project/environment context.
+    """
+    __tablename__ = "task_memory"
+
+    id = Column(String(36), primary_key=True, default=get_uuid)
+
+    # Task identity
+    task_key = Column(String(64), nullable=False, index=True)      # sha256(normalized prompt)
+    normalized_task = Column(Text, nullable=False)
+    prompt = Column(Text, nullable=False)
+
+    # Project / environment context
+    project_key = Column(String(128), nullable=False, index=True)
+    language = Column(String(32), nullable=False, default="python")
+    runtime_version = Column(String(32), nullable=False)
+    dependencies_json = Column(JSON, default=list)
+    constraints_json = Column(JSON, default=dict)
+    input_files_json = Column(JSON, default=list)
+    context_fingerprint = Column(String(64), nullable=False, index=True)
+
+    # The reusable solution
+    source_code = Column(Text, nullable=False)
+    entrypoint = Column(String(64), default="main.py")
+    plan_json = Column(JSON, nullable=True)
+    artifacts_json = Column(JSON, default=list)
+
+    # Validation evidence
+    validation_passed = Column(Boolean, default=False, nullable=False)
+    validation_score = Column(Float, default=0.0)
+    validation_json = Column(JSON, default=dict)
+    status = Column(String(16), default=MemoryStatus.UNVALIDATED.value, nullable=False, index=True)
+
+    # Usage metadata
+    match_type = Column(String(16), default=MemoryMatchType.EXACT.value)
+    similarity_score = Column(Float, default=1.0)
+    generation_tokens = Column(Integer, nullable=True)
+    reuse_count = Column(Integer, default=0, nullable=False)
+    failure_count = Column(Integer, default=0, nullable=False)
+    last_failure_reason = Column(Text, nullable=True)
+    source_task_id = Column(String(36), nullable=True)
+
+    created_at = Column(DateTime, default=get_utc_now)
+    updated_at = Column(DateTime, default=get_utc_now)
+    last_validated_at = Column(DateTime, nullable=True)
+    last_used_at = Column(DateTime, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("task_key", "context_fingerprint", name="uq_task_memory_key_context"),
+        Index("ix_task_memory_lookup", "task_key", "status"),
+    )
