@@ -25,15 +25,76 @@ Open `http://localhost:5173` in your browser.
 
 ---
 
-## 2. Production Deployment via Docker Compose
+## 2. Sandbox Image (required for isolated execution)
+
+ReRun runs agent-generated code inside the `rerun-sandbox` image. The image is
+small and auditable (`sandbox/Dockerfile`, `sandbox/runner.py`):
 
 ```bash
-# Build sandbox image
+docker build -t rerun-sandbox:latest ./sandbox
+# or: docker compose --profile sandbox build sandbox
+```
+
+### Runner selection
+
+| Condition | Runner | Network isolation |
+|---|---|---|
+| `docker image inspect rerun-sandbox:latest` succeeds | `docker` | yes (`--network none` unless policy allows egress) |
+| Docker missing/unavailable **and** `ALLOW_LOCAL_FALLBACK_FOR_TESTING=true` | `local_isolated_fallback` | no (RLIMITs + disposable directory only) — dev/CI |
+| neither | refuses to execute (`ExecutionRefused`) | — |
+
+`GET /health` reports which runner is active, plus the reason Docker is
+unavailable, so a misconfigured host fails loudly instead of silently degrading:
+
+```bash
+curl -s http://localhost:8000/health | jq .sandbox
+```
+
+### What the container may do
+
+- write only to `/workspace` (the mounted task workspace) and `/tmp` (tmpfs)
+- no network interfaces when the policy is `DISABLED`
+- no capabilities, no privilege escalation, PID limit 256
+- memory/CPU ceilings from `MAX_MEMORY_MB` / `MAX_CPU_CORES`
+- wall-clock ceiling enforced inside the container by the watchdog (`124` on
+  timeout), with a host-side backstop that force-removes the container
+
+Artifacts produced in `/workspace` are archived to `artifacts_store/<task_id>/`
+and served by `GET /api/artifacts/{task_id}/{filename}`.
+
+### Backend running inside a container
+
+`docker run -v` resolves paths on the **Docker host**, not inside the backend
+container. When ReRun itself is containerised (as in `docker-compose.yml`), set:
+
+```yaml
+environment:
+  - WORKSPACE_DIR=/app/workspaces              # path inside the backend container
+  - SANDBOX_HOST_WORKSPACE_DIR=${PWD}/backend/workspaces  # same directory on the host
+```
+
+The engine then mounts `<SANDBOX_HOST_WORKSPACE_DIR>/<task_id>` instead of the
+container-internal path. Without it the sandbox would mount an empty directory
+and no artifacts would be returned (`docker-compose.yml` already wires this).
+
+### Verifying without a daemon
+
+`sandbox/runner.py` is a plain Python script and is exercised directly by the
+test suite (`backend/tests/unit/test_sandbox_isolation.py`), together with the
+exact `docker run` command the engine emits.
+
+## 3. Production Deployment via Docker Compose
+
+```bash
+# Sandbox image first (the backend mounts docker.sock and runs it per task)
 docker build -t rerun-sandbox:latest ./sandbox
 
 # Launch full stack (Postgres + Backend + Frontend)
-docker-compose up --build -d
+docker compose up --build -d
 ```
+
+Set `ALLOW_LOCAL_FALLBACK_FOR_TESTING=false` in production so a missing sandbox
+image stops execution instead of degrading to the unconfined runner.
 
 Frontend available at `http://localhost:3000`.
 FastAPI documentation available at `http://localhost:8000/docs`.

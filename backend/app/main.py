@@ -1,6 +1,5 @@
 """FastAPI Application Main Entrypoint for ReRun."""
 from contextlib import asynccontextmanager
-from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -11,6 +10,8 @@ from app.api.stream import router as stream_router
 from app.api.tasks import router as tasks_router
 from app.core.config import settings
 from app.core.logging import logger
+from app.execution.engine import sandbox_status
+from app.llm.factory import llm_status
 from app.database.session import init_db
 
 
@@ -19,6 +20,17 @@ async def lifespan(app: FastAPI):
     """Initializes application resources and database tables on startup."""
     logger.info("Initializing ReRun Database Schema...")
     await init_db()
+
+    # Fail loudly-but-gracefully on a missing credential: every task would
+    # otherwise fail at generation time with a provider error.
+    llm = llm_status()
+    if not llm["ready"]:
+        logger.error(
+            f"LLM provider '{llm['provider']}' is not ready: {llm['reason']}"
+        )
+    else:
+        logger.info(f"LLM provider ready: {llm['provider']}")
+
     logger.info("ReRun Autonomous Coding Agent Platform initialized.")
     yield
     logger.info("Shutting down ReRun Platform.")
@@ -50,11 +62,15 @@ app.include_router(memory_router, prefix="/api")
 @app.get("/health")
 async def health_check():
     """System health check endpoint."""
+    sandbox = sandbox_status()
     return {
         "status": "healthy",
         "app": settings.APP_NAME,
         "environment": settings.ENVIRONMENT,
-        "docker_available": settings.ALLOW_LOCAL_FALLBACK_FOR_TESTING or False,
+        # True only when the sandbox image is actually present and runnable.
+        "docker_available": sandbox["docker_available"],
+        "sandbox": sandbox,
+        "llm": llm_status(),
         "version": "1.0.0",
     }
 

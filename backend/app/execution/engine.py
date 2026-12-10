@@ -28,8 +28,9 @@ import os
 import shutil
 import sys
 import time
+import uuid
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from app.core.config import settings
 from app.core.logging import logger
@@ -65,6 +66,68 @@ for limit, value in (
 
 os.execv(sys.executable, [sys.executable, entrypoint])
 """
+
+
+_DOCKER_PROBE: Dict[str, Any] = {"checked_at": 0.0, "available": False, "error": None}
+_DOCKER_PROBE_TTL_SEC = 60.0
+
+
+def _probe_docker(force: bool = False) -> Tuple[bool, Optional[str]]:
+    """Cached ``docker image inspect`` probe (no daemon call on every request)."""
+    now = time.time()
+    if not force and (now - _DOCKER_PROBE["checked_at"]) < _DOCKER_PROBE_TTL_SEC:
+        return bool(_DOCKER_PROBE["available"]), _DOCKER_PROBE["error"]
+
+    available, error = False, None
+    if not shutil.which("docker"):
+        error = "docker CLI not found on PATH"
+    else:
+        try:
+            import subprocess
+
+            probe = subprocess.run(
+                ["docker", "image", "inspect", settings.DOCKER_IMAGE],
+                capture_output=True,
+                timeout=8,
+            )
+            if probe.returncode == 0:
+                available = True
+            else:
+                error = (
+                    f"image '{settings.DOCKER_IMAGE}' not available "
+                    f"(docker image inspect exited {probe.returncode}); "
+                    "build it with: docker build -t rerun-sandbox:latest ./sandbox"
+                )
+        except Exception as exc:  # pragma: no cover - environment dependent
+            error = f"docker probe failed: {exc}"
+
+    _DOCKER_PROBE.update(checked_at=now, available=available, error=error)
+    return available, error
+
+
+def sandbox_status(force_probe: bool = False) -> Dict[str, Any]:
+    """Machine-readable description of the execution confinement in effect."""
+    docker_available, docker_error = _probe_docker(force=force_probe)
+    if docker_available:
+        runner = "docker"
+    elif settings.ALLOW_LOCAL_FALLBACK_FOR_TESTING:
+        runner = "local_isolated_fallback"
+    else:
+        runner = "unavailable"
+
+    return {
+        "runner": runner,
+        "docker_available": docker_available,
+        "docker_error": docker_error,
+        "image": settings.DOCKER_IMAGE,
+        "network_isolation": docker_available,
+        "local_fallback_enabled": bool(settings.ALLOW_LOCAL_FALLBACK_FOR_TESTING),
+        "limits": {
+            "max_execution_time_sec": settings.MAX_EXECUTION_TIME,
+            "max_memory_mb": settings.MAX_MEMORY_MB,
+            "max_cpu_cores": settings.MAX_CPU_CORES,
+        },
+    }
 
 
 class ExecutionEngine:
@@ -145,23 +208,11 @@ class ExecutionEngine:
             return self._docker_ready
 
         self._docker_checked = True
-        self._docker_ready = False
-
-        if not shutil.which("docker"):
-            return False
-        try:
-            import subprocess
-
-            probe = subprocess.run(
-                ["docker", "image", "inspect", settings.DOCKER_IMAGE],
-                capture_output=True,
-                timeout=5,
-            )
-            self._docker_ready = probe.returncode == 0
-        except Exception as exc:  # pragma: no cover - environment dependent
-            logger.warning(f"Docker availability probe failed: {exc}")
-            self._docker_ready = False
-        return self._docker_ready
+        available, error = _probe_docker()
+        self._docker_ready = available
+        if not available and error:
+            logger.warning(f"Docker sandbox unavailable: {error}")
+        return available
 
     # ------------------------------------------------------------------ runners
     async def _run_docker(
@@ -172,24 +223,100 @@ class ExecutionEngine:
         timeout: int,
     ) -> Dict[str, Any]:
         network_mode = "none" if policy == NetworkPolicy.DISABLED else "bridge"
+        container_name = f"rerun-sbx-{uuid.uuid4().hex[:12]}"
+        mount = self._host_mount_path(workspace)
+
+        cmd = self.build_docker_command(
+            workspace=mount,
+            entrypoint=entrypoint,
+            network_mode=network_mode,
+            container_name=container_name,
+            timeout=timeout,
+        )
+
+        # The in-container watchdog enforces the wall clock first; the host timer
+        # only exists as a backstop, so give it a grace period.
+        return await self._stream_process(
+            cmd,
+            workspace,
+            timeout + 10,
+            oom_marker=True,
+            on_timeout=lambda: self._docker_cleanup(container_name),
+        )
+
+    @staticmethod
+    def _host_mount_path(workspace: Path) -> str:
+        """Path of ``workspace`` as resolved by the Docker *host*.
+
+        When the backend runs inside a container, its own paths do not exist on
+        the host, so ``docker run -v`` must be given the host-side path.
+        ``SANDBOX_HOST_WORKSPACE_DIR`` provides that mapping.
+        """
+        workspace = Path(workspace).resolve()
+        host_root = (settings.SANDBOX_HOST_WORKSPACE_DIR or "").strip()
+        if not host_root:
+            return str(workspace)
+        try:
+            relative = workspace.relative_to(Path(settings.WORKSPACE_DIR).resolve())
+        except ValueError:
+            # Workspace outside the managed root (tests/custom dirs): best effort.
+            return str(workspace)
+        return str(Path(host_root) / relative)
+
+    @staticmethod
+    def build_docker_command(
+        workspace: str,
+        entrypoint: str,
+        network_mode: str,
+        container_name: str,
+        timeout: int,
+    ) -> List[str]:
+        """Builds the hardened ``docker run`` invocation (exposed for tests)."""
         cmd = [
             "docker", "run", "--rm",
+            "--name", container_name,
             "--network", network_mode,
             "--memory", f"{settings.MAX_MEMORY_MB}m",
             "--memory-swap", f"{settings.MAX_MEMORY_MB}m",
             "--cpus", str(settings.MAX_CPU_CORES),
             "--pids-limit", "256",
             "--cap-drop", "ALL",
-            "--security-opt", "no-new-privileges",
+            "--security-opt", "no-new-privileges:true",
+            "--read-only",
+            "--tmpfs", "/tmp:rw,nosuid,nodev,size=64m",
             "-e", "PYTHONUNBUFFERED=1",
             "-e", "MPLBACKEND=Agg",
-            "-e", "HOME=/workspace",
+            "-e", "HOME=/tmp",
+            "-e", "MPLCONFIGDIR=/tmp/mpl",
+            "-e", f"SANDBOX_WALL_TIMEOUT={int(timeout)}",
+            "-e", f"SANDBOX_MEM_MB={int(settings.MAX_MEMORY_MB)}",
+            "-e", f"SANDBOX_MAX_FILE_MB={int(settings.MAX_FILE_SIZE_BYTES // (1024 * 1024))}",
             "-v", f"{workspace}:/workspace",
             "-w", "/workspace",
-            settings.DOCKER_IMAGE,
-            "python", entrypoint,
         ]
-        return await self._stream_process(cmd, workspace, timeout, oom_marker=True)
+
+        # Write results as the invoking host user so mounted artifacts are usable.
+        if hasattr(os, "getuid") and os.getuid() != 0:
+            cmd += ["--user", f"{os.getuid()}:{os.getgid()}"]
+
+        # The image's ENTRYPOINT is the in-container watchdog; the entrypoint to
+        # execute is passed as its argument.
+        cmd += [settings.DOCKER_IMAGE, entrypoint]
+        return cmd
+
+    @staticmethod
+    async def _docker_cleanup(container_name: str) -> None:
+        """Force-removes a container whose host-side client timed out."""
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                "docker", "rm", "-f", container_name,
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            await asyncio.wait_for(proc.wait(), timeout=10)
+            logger.warning(f"Force-removed sandbox container '{container_name}' after timeout.")
+        except Exception as exc:  # pragma: no cover - environment dependent
+            logger.error(f"Failed to remove sandbox container '{container_name}': {exc}")
 
     async def _run_local(self, workspace: Path, entrypoint: str, timeout: int) -> Dict[str, Any]:
         mem_bytes = settings.MAX_MEMORY_MB * 1024 * 1024
@@ -220,6 +347,7 @@ class ExecutionEngine:
         timeout: int,
         env: Optional[Dict[str, str]] = None,
         oom_marker: bool = False,
+        on_timeout: Optional[Callable[[], Any]] = None,
     ) -> Dict[str, Any]:
         proc = await asyncio.create_subprocess_exec(
             *cmd,
@@ -236,6 +364,11 @@ class ExecutionEngine:
             stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=timeout)
         except asyncio.TimeoutError:
             timed_out = True
+            if on_timeout is not None:
+                try:
+                    await on_timeout()
+                except Exception as exc:  # pragma: no cover - defensive
+                    logger.warning(f"Timeout cleanup failed: {exc}")
             self._kill(proc)
             try:
                 stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=5)
@@ -248,12 +381,18 @@ class ExecutionEngine:
 
         cpu_usage_pct, memory_mb = self._resource_usage(workspace)
 
+        # 124 is the conventional timeout exit code; the in-container watchdog
+        # uses it too, so surface it as a first-class timeout (TIMEOUT state).
+        timed_out = timed_out or returncode == 124
+
         if timed_out:
+            if "SandboxTimeout" not in stderr:
+                stderr = (stderr + "\nSandboxTimeout: execution exceeded "
+                          f"{timeout}s and was terminated.").strip()
             return {
                 "exit_code": 124,
                 "stdout": stdout,
-                "stderr": (stderr + "\nSandboxTimeout: execution exceeded "
-                           f"{timeout}s and was terminated.").strip(),
+                "stderr": stderr,
                 "cpu_usage_pct": cpu_usage_pct,
                 "memory_usage_mb": memory_mb,
                 "oom_killed": False,
