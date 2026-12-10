@@ -19,6 +19,7 @@ export default function LiveLogs({ events }) {
     if (type.includes("failed") || type.includes("violation")) return "#f43f5e";
     if (type.includes("completed") || type.includes("passed")) return "#10b981";
     if (type.includes("recovery") || type.includes("repair")) return "#f59e0b";
+    if (type.includes("memory")) return "#a78bfa";
     if (type.includes("sandbox") || type.includes("exec")) return "#06b6d4";
     return "#818cf8";
   };

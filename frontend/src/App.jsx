@@ -7,6 +7,7 @@ import CodeViewer from "./components/CodeViewer";
 import MetricsPanel from "./components/MetricsPanel";
 import ValidationDeliverables from "./components/ValidationDeliverables";
 import BenchmarkPanel from "./components/BenchmarkPanel";
+import MemoryIndicator from "./components/MemoryIndicator";
 import { submitTask, fetchTask, fetchTasks, cancelTask, WS_BASE } from "./services/api";
 
 export default function App() {
@@ -68,7 +69,8 @@ export default function App() {
           payload.type === "validation_result" ||
           payload.type === "task_completed" ||
           payload.type === "task_failed" ||
-          payload.type === "task_cancelled"
+          payload.type === "task_cancelled" ||
+          String(payload.type || "").startsWith("memory_")
         ) {
           fetchTask(currentTaskId).then((updated) => setTaskData(updated));
         }
@@ -138,6 +140,14 @@ export default function App() {
                 maxRetries={maxRetries}
                 onCancel={handleCancelTask}
                 isTerminal={isTerminal}
+              />
+            )}
+
+            {/* Solution provenance: reused from memory vs. newly generated */}
+            {currentTaskId && (
+              <MemoryIndicator
+                memory={taskData?.memory}
+                reused={taskData?.reused_from_memory}
               />
             )}
 

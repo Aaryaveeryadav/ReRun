@@ -79,6 +79,59 @@
 
 ---
 
+### 1.5 Persistent Task Memory
+
+`GET /api/memory?limit=25&offset=0&status=VALIDATED`
+- Returns the reuse cache plus aggregate statistics.
+  ```json
+  {
+    "entries": [
+      {
+        "id": "f1a0949c-3bcf-4c0d-aada-bf159325773e",
+        "task_key": "1b2d…",
+        "prompt": "Analyze sales.csv, calculate monthly revenue, and generate sales_chart.png",
+        "project_key": "rerun-default",
+        "language": "python",
+        "runtime_version": "3.11",
+        "dependencies": ["matplotlib", "pandas"],
+        "constraints": {"network_policy": "DISABLED", "max_execution_time": 30},
+        "input_files": [],
+        "validation_passed": true,
+        "status": "VALIDATED",
+        "reuse_count": 1,
+        "artifacts": [{"filename": "sales_chart.png", "file_type": "image/png"}]
+      }
+    ],
+    "stats": {"total_entries": 1, "validated_entries": 1, "stale_entries": 0,
+              "total_reuses": 1, "tokens_saved_estimate": null}
+  }
+  ```
+
+`GET /api/memory/{entry_id}`
+- Single entry including `source_code` and the stored validation evidence.
+
+`POST /api/memory/{entry_id}/invalidate`
+- Operator override: marks the entry `REJECTED`. A rejected entry can never be reused.
+
+`GET /api/tasks/{task_id}` additionally reports solution provenance:
+  ```json
+  {
+    "reused_from_memory": true,
+    "memory": {
+      "decision": "hit",
+      "entry_id": "f1a0949c-3bcf-4c0d-aada-bf159325773e",
+      "match_type": "exact",
+      "reuse_succeeded": true,
+      "reuse_failed": false,
+      "stored_entry_id": null,
+      "tokens_saved_estimate": null,
+      "required_generation": false
+    }
+  }
+  ```
+
+See [task-memory.md](task-memory.md) for the reuse decision rule.
+
 ## 2. Real-Time Streaming APIs
 
 ### 2.1 Task WebSocket Stream

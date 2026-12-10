@@ -47,6 +47,20 @@ export async function fetchTaskEvents(taskId) {
   return resp.json();
 }
 
+export async function fetchMemory(limit = 25) {
+  const resp = await fetch(`${API_BASE}/memory?limit=${limit}`);
+  if (!resp.ok) throw new Error("Failed to fetch task memory");
+  return resp.json();
+}
+
+export async function invalidateMemoryEntry(entryId) {
+  const resp = await fetch(`${API_BASE}/memory/${entryId}/invalidate`, {
+    method: "POST",
+  });
+  if (!resp.ok) throw new Error("Failed to invalidate memory entry");
+  return resp.json();
+}
+
 export function getArtifactUrl(taskId, filename) {
   return `${API_BASE}/artifacts/${taskId}/${filename}`;
 }

@@ -92,6 +92,15 @@ class TaskContext:
     validation_history: List[ValidationRecord] = field(default_factory=list)
     artifacts: List[Dict[str, Any]] = field(default_factory=list)
     
+    # Persistent task-memory bookkeeping
+    memory_decision: Optional[Dict[str, Any]] = None
+    memory_reused: bool = False
+    memory_entry_id: Optional[str] = None
+    memory_match_type: Optional[str] = None
+    memory_saved_entry_id: Optional[str] = None
+    generation_tokens_saved: Optional[int] = None
+    generation_tokens_used: int = 0
+
     # Repeated failure tracking
     repeated_error_counts: Dict[str, int] = field(default_factory=dict)
     consecutive_identical_errors: int = 0
@@ -206,4 +215,12 @@ class TaskContext:
             "artifacts_count": len(self.artifacts),
             "artifacts": self.artifacts,
             "repeated_failures_detected": self.is_repeated_failure(),
+            "reused_from_memory": self.memory_reused,
+            "memory_entry_id": self.memory_entry_id,
+            "memory_saved_entry_id": self.memory_saved_entry_id,
+            "memory_match_type": self.memory_match_type,
+            "matching": self.memory_decision,
+            "tokens_saved_estimate": self.generation_tokens_saved,
+            "tokens_generated": self.generation_tokens_used or None,
+            "code_agents": [cv.agent for cv in self.code_versions],
         }
