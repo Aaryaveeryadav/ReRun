@@ -21,6 +21,12 @@ async def lifespan(app: FastAPI):
     logger.info("Initializing ReRun Database Schema...")
     await init_db()
 
+    # A previous run (hot reload, deploy, crash) may have left tasks in a
+    # non-terminal state with no live worker; fail them so the UI does not poll
+    # forever.
+    from app.services.task_service import TaskService
+    await TaskService.fail_orphaned_tasks()
+
     # Fail loudly-but-gracefully on a missing credential: every task would
     # otherwise fail at generation time with a provider error.
     llm = llm_status()

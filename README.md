@@ -96,6 +96,8 @@ ReRun was evaluated against standard baselines across our benchmark suite (`eval
 ### 1. Prerequisites
 - Python 3.10+
 - Node.js 18+
+- Docker (recommended, for the isolated sandbox; without it ReRun falls back to a
+  weaker local runner)
 
 ### 2. Backend Setup
 ```powershell
@@ -106,9 +108,21 @@ python -m venv .venv
 # Install backend dependencies
 pip install -r backend/requirements.txt
 
-# Run FastAPI backend
-uvicorn backend.app.main:app --port 8000 --reload
+# Optional but recommended: build the sandbox image (see section 5)
+docker build -t rerun-sandbox:latest ./sandbox
+
+# Run the backend from the repository root
+python run.py            # http://localhost:8000  ·  API docs at /docs
 ```
+
+`python run.py` is the supported entrypoint: it puts `backend/` on `sys.path` and
+runs from the repository root, so `rerun.db`, `workspaces/` and `artifacts_store/`
+land in the repo. The equivalent is
+`uvicorn app.main:app --app-dir backend --port 8000 --reload`.
+
+> `uvicorn backend.app.main:app` (previously documented) fails with
+> `ModuleNotFoundError: No module named 'app'` — the application imports itself as
+> `app.*`, so `backend/` must be the import root.
 
 ### 3. Frontend Setup
 ```powershell
