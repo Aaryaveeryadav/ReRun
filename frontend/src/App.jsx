@@ -159,6 +159,7 @@ export default function App() {
           isSubmitting={isSubmitting}
           health={health}
           disabledReason={disabledReason}
+          onOpenSettings={() => setView("settings")}
         />
 
         {streamError && (

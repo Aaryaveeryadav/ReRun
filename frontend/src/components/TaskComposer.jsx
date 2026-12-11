@@ -44,7 +44,7 @@ const NETWORK_POLICIES = [
   { value: "ALLOWLIST", label: "Allowlist — not enforced by this build", disabled: true },
 ];
 
-export default function TaskComposer({ onSubmit, isSubmitting, health, disabledReason }) {
+export default function TaskComposer({ onSubmit, isSubmitting, health, disabledReason, onOpenSettings }) {
   const [prompt, setPrompt] = useState("");
   const [maxRetries, setMaxRetries] = useState(3);
   const [networkPolicy, setNetworkPolicy] = useState("DISABLED");
@@ -158,6 +158,13 @@ export default function TaskComposer({ onSubmit, isSubmitting, health, disabledR
             <div>
               <div className="banner__title">Model provider is not ready</div>
               {health.llm.reason || "Configure credentials for the selected provider."}
+              {onOpenSettings && (
+                <p style={{ marginTop: "var(--s-2)" }}>
+                  <button type="button" className="btn btn--ghost btn--sm" onClick={onOpenSettings}>
+                    Open model settings
+                  </button>
+                </p>
+              )}
             </div>
           </div>
         )}
