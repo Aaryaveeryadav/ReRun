@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import Navbar from "./components/Navbar";
 import TaskComposer from "./components/TaskComposer";
 import TaskHistory from "./components/TaskHistory";
@@ -7,11 +7,24 @@ import Inspector from "./components/Inspector";
 import ValidationDeliverables from "./components/ValidationDeliverables";
 import RunDetails from "./components/RunDetails";
 import MemoryIndicator from "./components/MemoryIndicator";
-import MemoryPanel from "./components/MemoryPanel";
-import BenchmarkPanel from "./components/BenchmarkPanel";
 import useTaskStream from "./hooks/useTaskStream";
 import { cancelTask, fetchHealth, fetchTasks, submitTask } from "./services/api";
 import { isTerminalState } from "./lib/pipeline";
+
+// Secondary views are split out of the initial bundle: the workspace renders
+// first, and these load on demand.
+const MemoryPanel = lazy(() => import("./components/MemoryPanel"));
+const BenchmarkPanel = lazy(() => import("./components/BenchmarkPanel"));
+
+function ViewFallback() {
+  return (
+    <div className="card card__body stack" aria-busy="true" aria-live="polite">
+      <span className="sr-only">Loading view…</span>
+      <div className="skeleton" style={{ width: "35%" }} />
+      <div className="skeleton" style={{ height: 120 }} />
+    </div>
+  );
+}
 
 const HEALTH_POLL_MS = 30000;
 const LIST_REFRESH_MS = 15000;
@@ -34,9 +47,15 @@ export default function App() {
 
   const loadHealth = useCallback(async () => {
     try {
-      setHealth(await fetchHealth());
+      const data = await fetchHealth();
+      setHealth({ ...data, unreachable: false });
     } catch (err) {
-      setHealth({ llm: { provider: "unknown", ready: false, reason: err.message }, sandbox: null });
+      setHealth({
+        unreachable: true,
+        unreachableReason: err.message,
+        llm: { provider: "unknown", ready: false, reason: err.message },
+        sandbox: null,
+      });
     }
   }, []);
 
@@ -109,10 +128,13 @@ export default function App() {
     }
   };
 
-  const providerBlocked = health?.llm?.ready === false;
-  const disabledReason = providerBlocked
-    ? `Model provider not ready: ${health.llm.reason || "configure credentials for the selected provider."}`
-    : null;
+  const backendUnreachable = Boolean(health?.unreachable);
+  const providerBlocked = !backendUnreachable && health?.llm?.ready === false;
+  const disabledReason = backendUnreachable
+    ? "The ReRun API is not reachable from this page, so tasks cannot be dispatched."
+    : providerBlocked
+      ? `Model provider not ready: ${health.llm.reason || "configure credentials for the selected provider."}`
+      : null;
 
   const canCancel = Boolean(task) && !isTerminalState(task.state);
 
@@ -216,8 +238,12 @@ export default function App() {
 
       <main id="main" className="container">
         {view === "workspace" && workspace}
-        {view === "memory" && <MemoryPanel />}
-        {view === "benchmarks" && <BenchmarkPanel />}
+        {view !== "workspace" && (
+          <Suspense fallback={<ViewFallback />}>
+            {view === "memory" && <MemoryPanel />}
+            {view === "benchmarks" && <BenchmarkPanel />}
+          </Suspense>
+        )}
       </main>
 
       <footer className="footer">

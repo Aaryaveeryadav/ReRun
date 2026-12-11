@@ -150,7 +150,7 @@ export default function TaskComposer({ onSubmit, isSubmitting, health, disabledR
           </div>
         )}
 
-        {health?.llm && health.llm.ready === false && (
+        {!health?.unreachable && health?.llm && health.llm.ready === false && (
           <div className="banner banner--danger" role="alert">
             <span className="banner__icon" aria-hidden="true">
               ✕

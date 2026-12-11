@@ -32,7 +32,7 @@ export default function Inspector({ task, events, streamState, health }) {
               role="tab"
               id={`tab-${item.id}`}
               aria-selected={tab === item.id}
-              aria-controls={`panel-${item.id}`}
+              aria-controls="inspector-panel"
               className="tab"
               onClick={() => setTab(item.id)}
             >
@@ -42,7 +42,13 @@ export default function Inspector({ task, events, streamState, health }) {
         </div>
       </div>
 
-      <div className="card__body" role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
+      <div
+        className="card__body"
+        role="tabpanel"
+        id="inspector-panel"
+        aria-labelledby={`tab-${tab}`}
+        tabIndex={0}
+      >
         {tab === "trace" && <LiveLogs events={events} streamState={streamState} />}
         {tab === "code" && (
           <CodeViewer

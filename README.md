@@ -125,6 +125,13 @@ land in the repo. The equivalent is
 > `app.*`, so `backend/` must be the import root.
 
 ### 3. Frontend Setup
+
+The dashboard has three views: **Workspace** (compose, live pipeline, trace,
+generated code, artifacts), **Task memory** (validated solutions that can be
+reused) and **Benchmarks** (measured results from `evaluation/runner.py`). Every
+value on screen comes from the API; when the backend is unreachable or a feature
+is unavailable the UI says so instead of showing a placeholder result.
+
 ```powershell
 cd frontend
 npm install

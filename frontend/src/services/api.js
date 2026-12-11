@@ -24,12 +24,38 @@ export const WS_BASE = `${(import.meta.env?.VITE_WS_BASE_URL || API_ORIGIN).repl
   "ws"
 )}/api/ws`;
 
-/** Error carrying the HTTP status so callers can distinguish 404 from 500. */
+/**
+ * Error carrying the HTTP status and a machine-readable kind, so the UI can say
+ * "backend unreachable" instead of showing a JSON parse failure.
+ *
+ * kind: "network"  — the request never reached a server
+ *       "no-api"   — something answered, but not the ReRun API (e.g. a static
+ *                    host returning index.html, so there is no backend here)
+ *       "http"     — the API answered with an error status
+ */
 export class ApiError extends Error {
-  constructor(message, status) {
+  constructor(message, status, kind = "http") {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.kind = kind;
+  }
+}
+
+const NO_API_MESSAGE =
+  "This page is served without a ReRun backend: the API request returned HTML, " +
+  "not JSON. Host the backend and set VITE_API_BASE_URL (see docs/deployment.md).";
+
+/** Parses a JSON body, converting an HTML/empty response into a clear ApiError. */
+async function parseJson(resp, fallbackError) {
+  const contentType = resp.headers?.get?.("content-type") || "";
+  if (!contentType.includes("json")) {
+    throw new ApiError(NO_API_MESSAGE, resp.status, "no-api");
+  }
+  try {
+    return await resp.json();
+  } catch {
+    throw new ApiError(fallbackError || "The backend returned malformed JSON.", resp.status, "no-api");
   }
 }
 
@@ -59,23 +85,35 @@ async function request(path, { method = "GET", body, signal, fallbackError } = {
     if (err?.name === "AbortError") throw err;
     throw new ApiError(
       `Cannot reach the ReRun backend at ${API_ORIGIN}. Is it running?`,
-      0
+      0,
+      "network"
     );
   }
   if (!resp.ok) {
-    throw new ApiError(await readError(resp, fallbackError || `Request failed (${resp.status})`), resp.status);
+    const detail = await readError(resp, fallbackError || `Request failed (${resp.status})`);
+    const kind = resp.headers?.get?.("content-type")?.includes("json") ? "http" : "no-api";
+    throw new ApiError(kind === "no-api" ? NO_API_MESSAGE : detail, resp.status, kind);
   }
   if (resp.status === 204) return null;
-  return resp.json();
+  return parseJson(resp, fallbackError);
 }
 
 /* ------------------------------------------------------------------ system */
 
-export function fetchHealth(signal) {
-  return fetch(`${API_ORIGIN}/health`, { signal }).then(async (resp) => {
-    if (!resp.ok) throw new ApiError(`Health check failed (${resp.status})`, resp.status);
-    return resp.json();
-  });
+export async function fetchHealth(signal) {
+  let resp;
+  try {
+    resp = await fetch(`${API_ORIGIN}/health`, { signal });
+  } catch (err) {
+    if (err?.name === "AbortError") throw err;
+    throw new ApiError(
+      `Cannot reach the ReRun backend at ${API_ORIGIN}. Is it running?`,
+      0,
+      "network"
+    );
+  }
+  if (!resp.ok) throw new ApiError(`Health check failed (${resp.status})`, resp.status);
+  return parseJson(resp, "Health check returned malformed JSON.");
 }
 
 export function fetchBenchmark(signal) {
@@ -136,10 +174,10 @@ export async function uploadDataFile(file) {
   try {
     resp = await fetch(`${API_BASE}/uploads`, { method: "POST", body: form });
   } catch {
-    throw new ApiError(`Cannot reach the ReRun backend at ${API_ORIGIN}.`, 0);
+    throw new ApiError(`Cannot reach the ReRun backend at ${API_ORIGIN}.`, 0, "network");
   }
   if (!resp.ok) throw new ApiError(await readError(resp, "Upload failed"), resp.status);
-  return resp.json();
+  return parseJson(resp, "Upload returned malformed JSON.");
 }
 
 export async function deleteUpload(uploadId) {

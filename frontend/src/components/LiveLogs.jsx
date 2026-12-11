@@ -48,6 +48,8 @@ export default function LiveLogs({ events = [], streamState }) {
     }
   };
 
+  const latest = filtered[filtered.length - 1];
+
   return (
     <div>
       <div className="row" style={{ marginBottom: "var(--s-3)" }}>
@@ -90,7 +92,7 @@ export default function LiveLogs({ events = [], streamState }) {
         </button>
       </div>
 
-      <div className="logs" ref={listRef} aria-live="polite" aria-relevant="additions">
+      <div className="logs" ref={listRef} role="log" aria-label="Execution trace">
         {filtered.length === 0 ? (
           <div className="state" style={{ padding: "var(--s-5)" }}>
             <div className="state__title">No events yet</div>
@@ -115,6 +117,10 @@ export default function LiveLogs({ events = [], streamState }) {
           ))
         )}
       </div>
+
+      <p className="sr-only" role="status" aria-live="polite">
+        {latest ? `Latest event: ${latest.type} — ${latest.detail}` : "No events"}
+      </p>
     </div>
   );
 }
