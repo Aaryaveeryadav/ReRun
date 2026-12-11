@@ -44,7 +44,7 @@ graph TD
 
     subgraph Runtime Observation
         Container -->|Raw Output Streams| Observer[Runtime Observer]
-        Observer --> Classifier[15-Class Error Classifier]
+        Observer --> Classifier[17-Class Error Classifier]
         Observer --> Metrics[Resource Metric Collector]
         Observer --> Artifacts[Artifact Collector & Archiver]
         Observer -->|Structured Observation| Master

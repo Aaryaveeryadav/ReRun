@@ -102,3 +102,38 @@ degrading to the unconfined runner. Setting
 Frontend available at `http://localhost:3000`.
 FastAPI documentation available at `http://localhost:8000/docs`.
 PostgreSQL available at `localhost:5432`.
+
+## Hosting the dashboard on Vercel
+
+The **frontend** is a static Vite build and deploys to Vercel cleanly. The
+**backend cannot run on Vercel**: it needs a Docker daemon for the sandbox, a
+writable filesystem for uploads/artifacts and SQLite, and tasks that outlive a
+single request. Host the API on a container host (Docker Compose, Fly.io, a VM)
+and point the UI at it.
+
+1. Import the repository in Vercel.
+2. Set **Root Directory** to `frontend` (framework preset: Vite, build
+   `npm run build`, output `dist` — also recorded in `frontend/vercel.json`).
+3. Add environment variables for the project:
+
+   | Variable | Example | Purpose |
+   |---|---|---|
+   | `VITE_API_BASE_URL` | `https://api.example.com` | REST base (defaults to same origin) |
+   | `VITE_WS_BASE_URL` | `wss://api.example.com` | live task stream (defaults to the API origin) |
+
+4. On the backend, add the Vercel domain to `CORS_ORIGINS` so browser requests
+   are accepted.
+
+Without `VITE_API_BASE_URL` the deployed UI shows an explicit
+"cannot reach the backend" banner instead of pretending to work — the interface
+never fabricates a successful run.
+
+### Environment matrix
+
+| Concern | Docker Compose (self-hosted) | Vercel |
+|---|---|---|
+| Dashboard (static UI) | yes | yes |
+| FastAPI backend | yes | no |
+| Sandboxed execution | yes (Docker) | n/a |
+| Uploads / artifacts / SQLite | volume | n/a |
+

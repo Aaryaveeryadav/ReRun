@@ -1,208 +1,266 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import Navbar from "./components/Navbar";
-import TaskInput from "./components/TaskInput";
-import StatePipeline from "./components/StatePipeline";
-import LiveLogs from "./components/LiveLogs";
-import CodeViewer from "./components/CodeViewer";
-import MetricsPanel from "./components/MetricsPanel";
+import TaskComposer from "./components/TaskComposer";
+import TaskHistory from "./components/TaskHistory";
+import StageTimeline from "./components/StageTimeline";
+import Inspector from "./components/Inspector";
 import ValidationDeliverables from "./components/ValidationDeliverables";
 import RunDetails from "./components/RunDetails";
-import BenchmarkPanel from "./components/BenchmarkPanel";
 import MemoryIndicator from "./components/MemoryIndicator";
-import { submitTask, fetchTask, fetchTasks, cancelTask, WS_BASE } from "./services/api";
+import useTaskStream from "./hooks/useTaskStream";
+import { cancelTask, fetchHealth, fetchTasks, submitTask } from "./services/api";
+import { isTerminalState } from "./lib/pipeline";
+
+// Secondary views are split out of the initial bundle: the workspace renders
+// first, and these load on demand.
+const MemoryPanel = lazy(() => import("./components/MemoryPanel"));
+const BenchmarkPanel = lazy(() => import("./components/BenchmarkPanel"));
+
+function ViewFallback() {
+  return (
+    <div className="card card__body stack" aria-busy="true" aria-live="polite">
+      <span className="sr-only">Loading view…</span>
+      <div className="skeleton" style={{ width: "35%" }} />
+      <div className="skeleton" style={{ height: 120 }} />
+    </div>
+  );
+}
+
+const HEALTH_POLL_MS = 30000;
+const LIST_REFRESH_MS = 15000;
 
 export default function App() {
+  const [view, setView] = useState("workspace");
   const [currentTaskId, setCurrentTaskId] = useState(null);
-  const [taskData, setTaskData] = useState(null);
-  const [events, setEvents] = useState([]);
-  const [wsConnected, setWsConnected] = useState(false);
+  const [tasks, setTasks] = useState([]);
   const [stats, setStats] = useState(null);
+  const [listLoading, setListLoading] = useState(true);
+  const [listError, setListError] = useState(null);
+  const [health, setHealth] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [showBenchmark, setShowBenchmark] = useState(false);
+  const [submitError, setSubmitError] = useState(null);
 
-  const wsRef = useRef(null);
+  const initialized = useRef(false);
 
-  // Load platform statistics
-  useEffect(() => {
-    fetchTasks()
-      .then((res) => {
-        setStats(res.stats);
-        // Load latest task if present
-        if (res.tasks && res.tasks.length > 0 && !currentTaskId) {
-          const latest = res.tasks[0];
-          setCurrentTaskId(latest.id);
-        }
-      })
-      .catch((err) => console.error("Failed to load initial tasks:", err));
+  const { task, events, streamState, error: streamError, loading, refresh } =
+    useTaskStream(currentTaskId);
+
+  const loadHealth = useCallback(async () => {
+    try {
+      const data = await fetchHealth();
+      setHealth({ ...data, unreachable: false });
+    } catch (err) {
+      setHealth({
+        unreachable: true,
+        unreachableReason: err.message,
+        llm: { provider: "unknown", ready: false, reason: err.message },
+        sandbox: null,
+      });
+    }
   }, []);
 
-  // Fetch task details when currentTaskId changes
-  useEffect(() => {
-    if (!currentTaskId) return;
-
-    fetchTask(currentTaskId)
-      .then((data) => setTaskData(data))
-      .catch((err) => console.error("Error loading task:", err));
-
-    // Connect WebSocket
-    if (wsRef.current) {
-      wsRef.current.close();
-    }
-
-    const wsUrl = `${WS_BASE}/tasks/${currentTaskId}`;
-    const ws = new WebSocket(wsUrl);
-    wsRef.current = ws;
-
-    ws.onopen = () => {
-      setWsConnected(true);
-    };
-
-    ws.onmessage = (evt) => {
-      try {
-        const payload = JSON.parse(evt.data);
-        setEvents((prev) => [...prev, payload]);
-
-        // Refresh task data if state transition or completion
-        if (
-          payload.type === "state_transition" ||
-          payload.type === "code_generated" ||
-          payload.type === "execution_finished" ||
-          payload.type === "validation_result" ||
-          payload.type === "task_completed" ||
-          payload.type === "task_failed" ||
-          payload.type === "task_cancelled" ||
-          String(payload.type || "").startsWith("memory_")
-        ) {
-          fetchTask(currentTaskId).then((updated) => setTaskData(updated));
-        }
-      } catch (err) {
-        console.error("Error parsing WS event:", err);
-      }
-    };
-
-    ws.onclose = () => {
-      setWsConnected(false);
-    };
-
-    return () => {
-      if (ws) ws.close();
-    };
-  }, [currentTaskId]);
-
-  const handleTaskSubmit = async (prompt, maxRetries, networkPolicy, uploadIds = []) => {
-    setIsSubmitting(true);
-    setEvents([]);
+  const loadTasks = useCallback(async () => {
     try {
-      const res = await submitTask(prompt, maxRetries, networkPolicy, uploadIds);
-      setCurrentTaskId(res.task_id);
+      const data = await fetchTasks(20);
+      setTasks(data.tasks || []);
+      setStats(data.stats || null);
+      setListError(null);
+      return data;
     } catch (err) {
-      alert("Task submission error: " + err.message);
+      setListError(err.message);
+      return null;
+    } finally {
+      setListLoading(false);
+    }
+  }, []);
+
+  // Initial load: health, task list, and the most recent task.
+  useEffect(() => {
+    loadHealth();
+    loadTasks().then((data) => {
+      if (initialized.current) return;
+      initialized.current = true;
+      const first = data?.tasks?.[0];
+      if (first) setCurrentTaskId(first.id);
+    });
+  }, [loadHealth, loadTasks]);
+
+  // Keep provider/sandbox facts fresh; cheap endpoint, low frequency.
+  useEffect(() => {
+    const timer = setInterval(loadHealth, HEALTH_POLL_MS);
+    return () => clearInterval(timer);
+  }, [loadHealth]);
+
+  // Refresh the list while a task is running, so the history stays accurate.
+  useEffect(() => {
+    if (!currentTaskId || !task || isTerminalState(task.state)) return undefined;
+    const timer = setInterval(loadTasks, LIST_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [currentTaskId, task, loadTasks]);
+
+  // One final refresh when the selected task reaches a terminal state.
+  useEffect(() => {
+    if (task && isTerminalState(task.state)) loadTasks();
+  }, [task, loadTasks]);
+
+  const handleSubmit = async (prompt, maxRetries, networkPolicy, uploadIds) => {
+    setIsSubmitting(true);
+    setSubmitError(null);
+    try {
+      const created = await submitTask(prompt, maxRetries, networkPolicy, uploadIds);
+      setCurrentTaskId(created.task_id);
+      setView("workspace");
+      loadTasks();
+    } catch (err) {
+      setSubmitError(err.message);
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleCancelTask = async () => {
+  const handleCancel = async () => {
     if (!currentTaskId) return;
     try {
       await cancelTask(currentTaskId);
+      refresh();
     } catch (err) {
-      console.error("Cancel failed:", err);
+      setSubmitError(err.message);
     }
   };
 
-  const currentState = taskData?.state || "RECEIVED";
-  const currentAttempt = taskData?.current_attempt || 1;
-  const maxRetries = taskData?.max_retries || 3;
-  const isTerminal = ["COMPLETED", "FAILED", "CANCELLED"].includes(currentState);
+  const backendUnreachable = Boolean(health?.unreachable);
+  const providerBlocked = !backendUnreachable && health?.llm?.ready === false;
+  const disabledReason = backendUnreachable
+    ? "The ReRun API is not reachable from this page, so tasks cannot be dispatched."
+    : providerBlocked
+      ? `Model provider not ready: ${health.llm.reason || "configure credentials for the selected provider."}`
+      : null;
 
-  return (
-    <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column" }}>
-      <Navbar
-        wsConnected={wsConnected}
-        stats={stats}
-        onToggleBenchmark={() => setShowBenchmark(!showBenchmark)}
-        showBenchmark={showBenchmark}
-      />
+  const canCancel = Boolean(task) && !isTerminalState(task.state);
 
-      <main style={{ flex: 1, padding: "28px 32px", maxWidth: "1600px", margin: "0 auto", width: "100%" }}>
-        {showBenchmark ? (
-          <BenchmarkPanel />
-        ) : (
-          <>
-            {/* Task Submission Section */}
-            <TaskInput onSubmit={handleTaskSubmit} isSubmitting={isSubmitting} />
-
-            {/* State Machine Pipeline */}
-            {currentTaskId && (
-              <StatePipeline
-                currentState={currentState}
-                currentAttempt={currentAttempt}
-                maxRetries={maxRetries}
-                onCancel={handleCancelTask}
-                isTerminal={isTerminal}
-              />
-            )}
-
-            {/* Solution provenance: reused from memory vs. newly generated */}
-            {currentTaskId && (
-              <MemoryIndicator
-                memory={taskData?.memory}
-                reused={taskData?.reused_from_memory}
-              />
-            )}
-
-            {/* Uploads, sandbox runs and verification failures */}
-            {currentTaskId && (
-              <RunDetails
-                uploads={taskData?.uploads || []}
-                executions={taskData?.executions || []}
-                validationFailures={taskData?.validation_failures || []}
-              />
-            )}
-
-            {/* Main Execution Workspace Grid */}
-            <div style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(480px, 1fr))",
-              gap: "24px",
-              marginBottom: "24px"
-            }}>
-              {/* Left Column: Live Logs & Telemetry */}
-              <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
-                <LiveLogs events={events} />
-                <MetricsPanel metrics={{
-                  duration_sec: taskData?.total_duration_sec,
-                  cpu_pct: 0.4,
-                  mem_mb: 45,
-                  runner: "docker"
-                }} />
-              </div>
-
-              {/* Right Column: Code Evolution & Diff */}
-              <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
-                <CodeViewer
-                  codeVersions={taskData?.code_versions || []}
-                  latestCode={taskData?.latest_code}
-                />
-                <ValidationDeliverables
-                  taskId={currentTaskId}
-                  validation={{
-                    passed: taskData?.validation_passed,
-                    score: taskData?.validation_score,
-                    is_false_success: !taskData?.validation_passed && taskData?.state === "COMPLETED",
-                    checks: [
-                      { name: "Deliverable Image Generated", passed: (taskData?.artifacts?.length || 0) > 0 },
-                      { name: "Aggregations Validated", passed: taskData?.validation_passed || false }
-                    ]
-                  }}
-                  artifacts={taskData?.artifacts || []}
-                />
-              </div>
+  const workspace = (
+    <div className="grid grid--workspace">
+      <div className="stack">
+        {submitError && (
+          <div className="banner banner--danger" role="alert">
+            <span className="banner__icon" aria-hidden="true">
+              ✕
+            </span>
+            <div>
+              <div className="banner__title">Task submission failed</div>
+              {submitError}
             </div>
+          </div>
+        )}
+
+        <TaskComposer
+          onSubmit={handleSubmit}
+          isSubmitting={isSubmitting}
+          health={health}
+          disabledReason={disabledReason}
+        />
+
+        {streamError && (
+          <div className="banner banner--danger" role="alert">
+            <span className="banner__icon" aria-hidden="true">
+              ✕
+            </span>
+            <div>
+              <div className="banner__title">Lost contact with the backend</div>
+              {streamError}
+            </div>
+          </div>
+        )}
+
+        {loading && !task && (
+          <section className="card card__body stack" aria-busy="true">
+            <div className="skeleton" style={{ width: "30%" }} />
+            <div className="skeleton" style={{ height: 90 }} />
+          </section>
+        )}
+
+        {task && (
+          <>
+            <StageTimeline
+              task={task}
+              events={events}
+              onCancel={handleCancel}
+              canCancel={canCancel}
+            />
+            <MemoryIndicator memory={task.memory} reused={task.reused_from_memory} />
+            <ValidationDeliverables taskId={currentTaskId} task={task} />
+            <RunDetails uploads={task.uploads || []} executions={task.executions || []} />
           </>
         )}
+
+        {!task && !loading && !currentTaskId && (
+          <section className="card">
+            <div className="state">
+              <div className="state__title">No task selected</div>
+              <div className="state__body">
+                Describe a task above, optionally attach a data file, and dispatch it. The pipeline
+                view, logs, generated code and verified artifacts appear here.
+              </div>
+            </div>
+          </section>
+        )}
+      </div>
+
+      <div className="stack">
+        <TaskHistory
+          tasks={tasks}
+          currentTaskId={currentTaskId}
+          onSelect={setCurrentTaskId}
+          loading={listLoading}
+          error={listError}
+          onRefresh={loadTasks}
+        />
+        {currentTaskId && (
+          <Inspector task={task} events={events} streamState={streamState} health={health} />
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="app-shell">
+      <a className="skip-link" href="#main">
+        Skip to content
+      </a>
+
+      <Navbar
+        view={view}
+        onNavigate={setView}
+        health={health}
+        stats={stats}
+        streamState={currentTaskId ? streamState : "idle"}
+      />
+
+      <main id="main" className="container">
+        {view === "workspace" && workspace}
+        {view !== "workspace" && (
+          <Suspense fallback={<ViewFallback />}>
+            {view === "memory" && <MemoryPanel />}
+            {view === "benchmarks" && <BenchmarkPanel />}
+          </Suspense>
+        )}
       </main>
+
+      <footer className="footer">
+        <div className="footer__inner">
+          <span>
+            ReRun · autonomous coding agent · sandboxed execution, verified deliverables
+          </span>
+          <span>
+            {health?.sandbox?.runner === "docker"
+              ? "Docker sandbox"
+              : health?.sandbox
+                ? "Local fallback (no Docker)"
+                : "Sandbox status unknown"}
+            {health ? ` · ${health.environment}` : ""}
+          </span>
+        </div>
+      </footer>
     </div>
   );
 }

@@ -121,6 +121,10 @@ class Settings(BaseSettings):
     LLM_TEMPERATURE: float = 0.2
     LLM_MAX_TOKENS: int = 4096
     LLM_TIMEOUT: int = 60
+    OLLAMA_BASE_URL: str = Field(
+        default="http://localhost:11434",
+        description="Base URL of a local Ollama server (LLM_PROVIDER=ollama).",
+    )
     MAX_LLM_CALLS_PER_TASK: int = 15
 
     # Concurrency

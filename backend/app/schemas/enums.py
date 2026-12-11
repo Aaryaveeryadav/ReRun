@@ -24,7 +24,7 @@ class TaskState(str, Enum):
 
 
 class ErrorType(str, Enum):
-    """Deterministic 15-Class Error Taxonomy."""
+    """Deterministic 17-Class Error Taxonomy."""
     SYNTAX_ERROR = "SYNTAX_ERROR"
     IMPORT_ERROR = "IMPORT_ERROR"
     NAME_ERROR = "NAME_ERROR"

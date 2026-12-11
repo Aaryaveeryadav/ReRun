@@ -252,6 +252,13 @@ class ExecutionEngine:
         read_only_inputs: Optional[set] = None,
     ) -> Dict[str, Any]:
         network_mode = "none" if policy == NetworkPolicy.DISABLED else "bridge"
+        if policy != NetworkPolicy.DISABLED:
+            # Be explicit: only the on/off boundary is enforced today. An
+            # allowlist policy still receives a bridge network with full egress.
+            logger.warning(
+                f"Sandbox launched with network policy {policy.value}: egress is "
+                "unfiltered (allowlist enforcement is not implemented)."
+            )
         container_name = f"rerun-sbx-{uuid.uuid4().hex[:12]}"
         mount = self._host_mount_path(workspace)
 

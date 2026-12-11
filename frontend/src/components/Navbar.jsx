@@ -1,115 +1,98 @@
 import React from "react";
 
-export default function Navbar({ wsConnected, stats, onToggleBenchmark, showBenchmark }) {
+const VIEWS = [
+  { id: "workspace", label: "Workspace" },
+  { id: "memory", label: "Task memory" },
+  { id: "benchmarks", label: "Benchmarks" },
+];
+
+function ProviderChip({ health }) {
+  if (!health) {
+    return (
+      <span className="chip" title="Checking backend health">
+        <span className="chip__dot" aria-hidden="true" />
+        checking…
+      </span>
+    );
+  }
+  const llm = health.llm || {};
+  const isMock = llm.provider === "mock";
+  const ready = llm.ready !== false;
+  const tone = !ready ? "danger" : isMock ? "warning" : "success";
+  const label = !ready ? "model offline" : isMock ? "mock model" : `${llm.provider} model`;
   return (
-    <header style={{
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "space-between",
-      padding: "16px 32px",
-      borderBottom: "1px solid var(--border-subtle)",
-      background: "rgba(10, 13, 20, 0.8)",
-      backdropFilter: "blur(12px)",
-      position: "sticky",
-      top: 0,
-      zIndex: 50
-    }}>
-      {/* Brand & Title */}
-      <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
-        <div style={{
-          width: "42px",
-          height: "42px",
-          borderRadius: "12px",
-          background: "linear-gradient(135deg, #6366f1, #a855f7)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          boxShadow: "0 4px 20px var(--primary-glow)",
-          color: "#fff",
-          fontWeight: "800",
-          fontSize: "1.2rem",
-          letterSpacing: "-0.03em"
-        }}>
-          R
+    <span
+      className={`chip chip--${tone}`}
+      title={
+        !ready
+          ? llm.reason || "The configured model provider is not ready."
+          : isMock
+            ? "No API key configured: the deterministic mock provider generates template code. Set LLM_PROVIDER + your key in .env for real generation."
+            : `Provider: ${llm.provider}`
+      }
+    >
+      <span className="chip__dot" aria-hidden="true" />
+      {label}
+    </span>
+  );
+}
+
+function StreamChip({ streamState }) {
+  const map = {
+    live: { tone: "success", label: "live stream" },
+    connecting: { tone: "info", label: "connecting…" },
+    reconnecting: { tone: "info", label: "reconnecting…" },
+    polling: { tone: "warning", label: "polling" },
+    idle: { tone: "neutral", label: "idle" },
+  };
+  const { tone, label } = map[streamState] || map.idle;
+  return (
+    <span className={`chip chip--${tone}`} title="Backend update channel for the selected task">
+      <span className="chip__dot" aria-hidden="true" />
+      {label}
+    </span>
+  );
+}
+
+export default function Navbar({ view, onNavigate, health, stats, streamState }) {
+  return (
+    <header className="topbar">
+      <div className="topbar__inner">
+        <div className="brand">
+          <div className="brand__mark" aria-hidden="true">
+            R
+          </div>
+          <div className="brand__text">
+            <div className="brand__name">ReRun</div>
+            <div className="brand__tagline">Autonomous coding agent with sandboxed verification</div>
+          </div>
         </div>
-        <div>
-          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-            <h1 style={{ fontSize: "1.35rem", fontWeight: "800", letterSpacing: "-0.02em", color: "#f8fafc" }}>
-              ReRun
-            </h1>
-            <span style={{
-              fontSize: "0.7rem",
-              fontWeight: "700",
-              background: "rgba(99, 102, 241, 0.2)",
-              color: "#a5b4fc",
-              padding: "2px 8px",
-              borderRadius: "6px",
-              border: "1px solid rgba(99, 102, 241, 0.3)"
-            }}>
-              RESEARCH PROTOTYPE
+
+        <nav className="nav" aria-label="Primary">
+          {VIEWS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className="nav__link"
+              aria-current={view === item.id ? "page" : undefined}
+              onClick={() => onNavigate(item.id)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </nav>
+
+        <div className="topbar__meta">
+          {stats && stats.total_tasks > 0 && (
+            <span
+              className="chip"
+              title={`${stats.completed_tasks} of ${stats.total_tasks} tasks completed`}
+            >
+              {Math.round((stats.success_rate || 0) * 100)}% success
             </span>
-          </div>
-          <p style={{ fontSize: "0.8rem", color: "var(--text-muted)" }}>
-            Hierarchical Autonomous Coding Agent with Runtime-Guided Recovery & Sandboxed Execution
-          </p>
-        </div>
-      </div>
-
-      {/* Stats & Connection Indicator */}
-      <div style={{ display: "flex", alignItems: "center", gap: "24px" }}>
-        {stats && (
-          <div style={{ display: "flex", gap: "18px", fontSize: "0.82rem" }}>
-            <div style={{ textAlign: "right" }}>
-              <span style={{ color: "var(--text-faint)", display: "block", fontSize: "0.72rem" }}>COMPLETED</span>
-              <strong style={{ color: "var(--accent-emerald)" }}>{stats.completed_tasks} / {stats.total_tasks}</strong>
-            </div>
-            <div style={{ textAlign: "right" }}>
-              <span style={{ color: "var(--text-faint)", display: "block", fontSize: "0.72rem" }}>SUCCESS RATE</span>
-              <strong style={{ color: "#a5b4fc" }}>{(stats.success_rate * 100).toFixed(0)}%</strong>
-            </div>
-          </div>
-        )}
-
-        <button
-          onClick={onToggleBenchmark}
-          style={{
-            background: showBenchmark ? "var(--primary)" : "rgba(255, 255, 255, 0.05)",
-            border: "1px solid var(--border-subtle)",
-            color: "#fff",
-            padding: "8px 16px",
-            borderRadius: "var(--radius-md)",
-            fontSize: "0.85rem",
-            fontWeight: "600",
-            cursor: "pointer",
-            transition: "all 0.2s"
-          }}
-        >
-          {showBenchmark ? "← Task Workspace" : "📊 Benchmark & Baselines"}
-        </button>
-
-        <div style={{
-          display: "flex",
-          alignItems: "center",
-          gap: "8px",
-          background: wsConnected ? "rgba(16, 185, 129, 0.12)" : "rgba(244, 63, 94, 0.12)",
-          padding: "6px 12px",
-          borderRadius: "9999px",
-          border: `1px solid ${wsConnected ? "rgba(16, 185, 129, 0.25)" : "rgba(244, 63, 94, 0.25)"}`
-        }}>
-          <span style={{
-            width: "8px",
-            height: "8px",
-            borderRadius: "50%",
-            backgroundColor: wsConnected ? "#10b981" : "#f43f5e",
-            boxShadow: wsConnected ? "0 0 8px #10b981" : "0 0 8px #f43f5e"
-          }} />
-          <span style={{
-            fontSize: "0.75rem",
-            fontWeight: "600",
-            color: wsConnected ? "#34d399" : "#fb7185"
-          }}>
-            {wsConnected ? "LIVE STREAM" : "OFFLINE"}
-          </span>
+          )}
+          <ProviderChip health={health} />
+          <StreamChip streamState={streamState} />
         </div>
       </div>
     </header>

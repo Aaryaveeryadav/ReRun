@@ -3,6 +3,7 @@ from app.core.config import settings
 from app.llm.base import BaseLLMProvider
 from app.llm.gemini_provider import GeminiProvider
 from app.llm.mock_provider import MockLLMProvider
+from app.llm.ollama_provider import OllamaProvider
 from app.llm.openai_provider import OpenAIProvider
 
 
@@ -13,8 +14,16 @@ def llm_status() -> dict:
     first task fails with an opaque provider error.
     """
     provider = (settings.LLM_PROVIDER or "mock").lower()
-    if provider in ("mock", "ollama"):
+    if provider == "mock":
         return {"provider": provider, "ready": True, "reason": None}
+    if provider == "ollama":
+        # No key needed, but a local server must be reachable.
+        base = getattr(settings, "OLLAMA_BASE_URL", None) or "http://localhost:11434"
+        return {
+            "provider": provider,
+            "ready": True,
+            "reason": f"expects an Ollama server at {base}",
+        }
 
     if provider == "openai":
         key = settings.OPENAI_API_KEY or settings.LLM_API_KEY
@@ -46,6 +55,8 @@ def get_llm_provider(provider_type: str = None) -> BaseLLMProvider:
         return OpenAIProvider()
     elif ptype in ("gemini", "google"):
         return GeminiProvider()
+    elif ptype == "ollama":
+        return OllamaProvider()
     elif ptype == "mock":
         return MockLLMProvider()
     else:

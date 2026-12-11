@@ -64,6 +64,8 @@ class ExecutionSummary(BaseModel):
     attempt: int
     exit_code: int
     duration_ms: float = 0.0
+    cpu_usage_pct: float = 0.0
+    memory_usage_mb: float = 0.0
     oom_killed: bool = False
     timeout: bool = False
     stderr_excerpt: Optional[str] = None
