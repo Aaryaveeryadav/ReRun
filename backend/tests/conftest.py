@@ -1,5 +1,18 @@
-"""Pytest configuration ensuring deterministic test suite execution."""
-import pytest
+"""Pytest configuration ensuring deterministic test suite execution.
+
+The suite runs against a throwaway SQLite file: tests must never write into the
+developer's `rerun.db`, which powers the running dashboard.
+"""
+import os
+import tempfile
+from pathlib import Path
+
+_TEST_DB = Path(tempfile.gettempdir()) / "rerun_pytest.db"
+_TEST_DB.unlink(missing_ok=True)
+# Must happen before app.core.config (and therefore the engine) is imported.
+os.environ.setdefault("DATABASE_URL", f"sqlite+aiosqlite:///{_TEST_DB}")
+
+import pytest  # noqa: E402
 from sqlalchemy import delete
 
 from app.core.config import settings
