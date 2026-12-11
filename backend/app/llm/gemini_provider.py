@@ -11,7 +11,12 @@ from app.llm.base import BaseLLMProvider, LLMResponse
 class GeminiProvider(BaseLLMProvider):
     """Integrates Google Gemini API using native REST v1beta."""
 
-    def __init__(self, api_key: Optional[str] = None, model: Optional[str] = None):
+    def __init__(
+        self,
+        api_key: Optional[str] = None,
+        model: Optional[str] = None,
+        base_url: Optional[str] = None,
+    ):
         self.api_key = api_key or os.environ.get("GEMINI_API_KEY") or settings.GEMINI_API_KEY or settings.LLM_API_KEY
         if model:
             self.model = model
@@ -19,7 +24,11 @@ class GeminiProvider(BaseLLMProvider):
             self.model = settings.LLM_MODEL
         else:
             self.model = "gemini-3.6-flash"
-        self.base_url = "https://generativelanguage.googleapis.com/v1beta"
+        self.base_url = (
+            base_url
+            or getattr(settings, "GEMINI_BASE_URL", None)
+            or "https://generativelanguage.googleapis.com/v1beta"
+        ).rstrip("/")
 
     async def complete(
         self,

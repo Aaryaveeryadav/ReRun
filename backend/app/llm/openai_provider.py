@@ -10,10 +10,17 @@ from app.llm.base import BaseLLMProvider, LLMResponse
 class OpenAIProvider(BaseLLMProvider):
     """Integrates OpenAI API using httpx."""
 
-    def __init__(self, api_key: Optional[str] = None, model: Optional[str] = None):
+    def __init__(
+        self,
+        api_key: Optional[str] = None,
+        model: Optional[str] = None,
+        base_url: Optional[str] = None,
+    ):
         self.api_key = api_key or settings.OPENAI_API_KEY or settings.LLM_API_KEY
         self.model = model or settings.LLM_MODEL or "gpt-4o"
-        self.base_url = "https://api.openai.com/v1"
+        self.base_url = (
+            base_url or getattr(settings, "OPENAI_BASE_URL", None) or "https://api.openai.com/v1"
+        ).rstrip("/")
 
     async def complete(
         self,

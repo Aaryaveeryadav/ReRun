@@ -552,6 +552,58 @@ kbd {
   color: var(--text-faint);
 }
 
+.fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  min-width: 0;
+}
+
+.fieldset:disabled {
+  opacity: 0.6;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.check input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.details {
+  border-top: 1px solid var(--border);
+  padding-top: var(--s-3);
+}
+
+.details > summary {
+  cursor: pointer;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  width: fit-content;
+}
+
+.details > summary:hover {
+  color: var(--text);
+}
+
+.details > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
 .error-text {
   font-size: var(--text-sm);
   color: #ff9d97;
@@ -884,6 +936,12 @@ kbd {
 }
 
 /* --- code ----------------------------------------------------------------- */
+
+.code--wrap {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
 
 .code {
   margin: 0;

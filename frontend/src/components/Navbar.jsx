@@ -4,6 +4,7 @@ const VIEWS = [
   { id: "workspace", label: "Workspace" },
   { id: "memory", label: "Task memory" },
   { id: "benchmarks", label: "Benchmarks" },
+  { id: "settings", label: "Settings" },
 ];
 
 function ProviderChip({ health }) {

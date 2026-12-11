@@ -673,14 +673,7 @@ class MasterAgentOrchestrator:
 
                 failure = await self._handle_failure(observation)
                 if failure == "replan":
-                    if self.fsm.current_state == TaskState.TIMEOUT:
-                        await self._transition(TaskState.REPLANNING, reason="Repeated timeout")
-                    else:
-                        await self._transition(TaskState.REPLANNING, reason="Repeated identical failure")
-                    await self._transition(TaskState.PLANNING, reason="Replanning after repeated failure")
-                    await self._plan(TaskState.PLANNING, "Replanning")
-                    await self._transition(TaskState.GENERATING, reason="Regenerating after replan")
-                    await self._generate_single_attempt(reason="Regenerated after replanning")
+                    await self._replan_after_repeated_failure()
                     continue
                 if failure == "repair":
                     await self._repair(observation)
@@ -729,6 +722,26 @@ class MasterAgentOrchestrator:
                 await self._repair(observation)
                 continue
             return "failed"
+
+    async def _replan_after_repeated_failure(self) -> None:
+        """Replans after an identical failure repeated.
+
+        ``_handle_failure`` has already moved ANALYZING_FAILURE/TIMEOUT ->
+        REPLANNING when it decides to replan; transitioning again from
+        REPLANNING to REPLANNING is illegal and used to abort the task with a
+        platform error instead of a real failure reason.
+        """
+        if self.fsm.current_state != TaskState.REPLANNING:
+            reason = (
+                "Repeated timeout"
+                if self.fsm.current_state == TaskState.TIMEOUT
+                else "Repeated identical failure"
+            )
+            await self._transition(TaskState.REPLANNING, reason=reason)
+        await self._transition(TaskState.PLANNING, reason="Replanning after repeated failure")
+        await self._plan(TaskState.PLANNING, "Replanning")
+        await self._transition(TaskState.GENERATING, reason="Regenerating after replan")
+        await self._generate_single_attempt(reason="Regenerated after replanning")
 
     async def _generate_single_attempt(self, reason: str) -> None:
         """Generates one fresh code version while already in GENERATING."""

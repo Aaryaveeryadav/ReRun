@@ -13,11 +13,25 @@ import StageTimeline from "./components/StageTimeline.jsx";
 import ValidationDeliverables from "./components/ValidationDeliverables.jsx";
 import LiveLogs from "./components/LiveLogs.jsx";
 import RunDetails from "./components/RunDetails.jsx";
+import SettingsPanel from "./components/SettingsPanel.jsx";
 
 export function render() {
   return renderToStaticMarkup(
     <StrictMode>
       <App />
+    </StrictMode>
+  );
+}
+
+/**
+ * The settings view performs its fetch in an effect, which never runs during a
+ * static render — exactly the state a first paint shows. This proves the panel
+ * (and its generated .env) renders before any backend answers.
+ */
+export function renderSettings() {
+  return renderToStaticMarkup(
+    <StrictMode>
+      <SettingsPanel />
     </StrictMode>
   );
 }

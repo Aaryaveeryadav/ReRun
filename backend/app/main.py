@@ -9,6 +9,7 @@ from app.api.memory import router as memory_router
 from app.api.stream import router as stream_router
 from app.api.tasks import router as tasks_router
 from app.api.benchmark import router as benchmark_router
+from app.api.settings import router as settings_router
 from app.api.uploads import router as uploads_router
 from app.core.config import settings
 from app.core.logging import logger
@@ -67,6 +68,7 @@ app.include_router(artifacts_router, prefix="/api")
 app.include_router(memory_router, prefix="/api")
 app.include_router(uploads_router, prefix="/api")
 app.include_router(benchmark_router, prefix="/api")
+app.include_router(settings_router, prefix="/api")
 
 
 @app.get("/health")
@@ -100,6 +102,10 @@ async def api_root():
             "GET  /api/artifacts/{id}/{filename}",
             "GET  /api/memory",
             "GET  /api/benchmark",
+            "GET  /api/settings/provider",
+            "PUT  /api/settings/provider",
+            "POST /api/settings/provider/test",
+            "DELETE /api/settings/provider",
             "GET  /api/memory/{id}",
             "POST /api/memory/{id}/invalidate",
         ]

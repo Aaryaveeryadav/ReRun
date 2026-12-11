@@ -125,6 +125,19 @@ class Settings(BaseSettings):
         default="http://localhost:11434",
         description="Base URL of a local Ollama server (LLM_PROVIDER=ollama).",
     )
+    OPENAI_BASE_URL: str = Field(
+        default="https://api.openai.com/v1",
+        description="OpenAI-compatible base URL (override for Azure/proxies/local servers).",
+    )
+    GEMINI_BASE_URL: str = Field(
+        default="https://generativelanguage.googleapis.com/v1beta",
+        description="Gemini REST base URL.",
+    )
+    RERUN_ADMIN_TOKEN: Optional[str] = Field(
+        default=None,
+        description="Enables the in-app provider settings panel (PUT/DELETE /api/settings/provider). "
+        "Without it, credentials can only come from the environment.",
+    )
     MAX_LLM_CALLS_PER_TASK: int = 15
 
     # Concurrency

@@ -9,7 +9,7 @@ import { dirname, resolve } from "node:path";
 const here = dirname(fileURLToPath(import.meta.url));
 const entry = resolve(here, "../dist-ssr/entry-server.js");
 
-const { render, renderFixtures } = await import(entry);
+const { render, renderFixtures, renderSettings } = await import(entry);
 
 const problems = [];
 
@@ -40,6 +40,19 @@ expect(
     "exit 0",                       // execution record
   ],
   "fixtures"
+);
+
+const settings = renderSettings();
+expect(
+  settings,
+  [
+    "Model provider",
+    "Make it permanent with a .env file",
+    "Download .env",
+    "LLM_PROVIDER=openai",        // the generated file is real content
+    "openai API key here",        // placeholder when no key has been typed
+  ],
+  "settings"
 );
 
 // The running stage must be the Execute step, not merely "some" step.
