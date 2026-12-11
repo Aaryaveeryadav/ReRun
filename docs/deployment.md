@@ -128,6 +128,23 @@ Without `VITE_API_BASE_URL` the deployed UI shows an explicit
 "cannot reach the backend" banner instead of pretending to work — the interface
 never fabricates a successful run.
 
+### Where the model API key goes on a Vercel deployment
+
+A static site cannot hold a provider key: anything baked into the bundle is
+public the moment it ships. So the deployed dashboard never stores one — it
+exposes two honest options in **Settings → Model provider**:
+
+1. **Download .env** (works with no backend attached). The file is generated in
+   your browser from the fields you type and is never uploaded. Move it next to
+   `run.py` on the machine that runs the backend, restart, done. This is the fix
+   for "I can't find the .env file": the repo doesn't ship one and dotfiles are
+   hidden by default.
+2. **Apply to this backend** (works once the UI points at a real backend). Set
+   `RERUN_ADMIN_TOKEN` on the backend, paste the same value into the panel, and
+   the key is held in backend memory for the life of the process. Requires
+   `VITE_API_BASE_URL` plus the Vercel origin in `CORS_ORIGINS`; the panel is
+   read-only (`403` on writes) when the token is unset.
+
 ### Environment matrix
 
 | Concern | Docker Compose (self-hosted) | Vercel |
@@ -136,4 +153,5 @@ never fabricates a successful run.
 | FastAPI backend | yes | no |
 | Sandboxed execution | yes (Docker) | n/a |
 | Uploads / artifacts / SQLite | volume | n/a |
+| Provider key storage | `.env` or runtime (memory) | never — export `.env` instead |
 

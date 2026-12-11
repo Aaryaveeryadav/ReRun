@@ -72,13 +72,15 @@ async function readError(resp, fallback) {
   return fallback;
 }
 
-async function request(path, { method = "GET", body, signal, fallbackError } = {}) {
+async function request(path, { method = "GET", body, signal, fallbackError, headers } = {}) {
+  const mergedHeaders = { ...(headers || {}) };
+  if (body) mergedHeaders["Content-Type"] = "application/json";
   let resp;
   try {
     resp = await fetch(`${API_BASE}${path}`, {
       method,
       signal,
-      headers: body ? { "Content-Type": "application/json" } : undefined,
+      headers: Object.keys(mergedHeaders).length ? mergedHeaders : undefined,
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch (err) {
@@ -183,6 +185,56 @@ export async function uploadDataFile(file) {
 export async function deleteUpload(uploadId) {
   const resp = await fetch(`${API_BASE}/uploads/${uploadId}`, { method: "DELETE" });
   return resp.ok;
+}
+
+/* ---------------------------------------------------------------- settings */
+
+export function fetchProviderSettings(signal) {
+  return request("/settings/provider", {
+    signal,
+    fallbackError: "Failed to load provider settings",
+  });
+}
+
+/**
+ * Applies an in-memory credential override on the backend.
+ * The key travels once, in the request body, and is never stored by this page.
+ */
+export function saveProviderSettings({ provider, apiKey, model, baseUrl }, adminToken) {
+  return request("/settings/provider", {
+    method: "PUT",
+    headers: { "X-Rerun-Admin-Token": adminToken || "" },
+    body: {
+      provider,
+      api_key: apiKey || null,
+      model: model || null,
+      base_url: baseUrl || null,
+    },
+    fallbackError: "Failed to apply provider settings",
+  });
+}
+
+export function resetProviderSettings(adminToken) {
+  return request("/settings/provider", {
+    method: "DELETE",
+    headers: { "X-Rerun-Admin-Token": adminToken || "" },
+    fallbackError: "Failed to reset provider settings",
+  });
+}
+
+/** Makes one real, small model call to prove the credentials work. */
+export function testProviderCredentials({ provider, apiKey, model, baseUrl }, adminToken) {
+  return request("/settings/provider/test", {
+    method: "POST",
+    headers: { "X-Rerun-Admin-Token": adminToken || "" },
+    body: {
+      provider,
+      api_key: apiKey || null,
+      model: model || null,
+      base_url: baseUrl || null,
+    },
+    fallbackError: "Credential test failed",
+  });
 }
 
 /* ------------------------------------------------------------------ memory */

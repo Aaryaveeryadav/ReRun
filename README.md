@@ -182,16 +182,41 @@ a `mock model` chip. To generate real code and real self-repair:
 
    ```bash
    curl -s localhost:8000/health | jq '.llm'
-   # { "provider": "openai", "ready": true, "requires_key": true, ... }
+   # { "provider": "openai", "ready": true, "reason": null }
    ```
 
    `ready: false` always names the missing variable. The dashboard header chip
    turns into `<provider> model` and the mock warning disappears.
 
+#### Option B — from the dashboard (no file hunting)
+
+The repo does not ship a `.env` (it holds secrets) and dotfiles are hidden in
+most file managers, so the **Settings → Model provider** view covers both paths
+without touching the filesystem directly:
+
+- **Apply to this backend** — pick a provider, paste the key, enter the
+  backend's `RERUN_ADMIN_TOKEN`, and press *Apply*. The key is validated with one
+  real model call ("Test credentials") and then held in backend memory: new
+  tasks use it immediately, it is never written to SQLite or the logs, and it
+  disappears when the backend restarts.
+- **Download .env** — builds the exact `.env` file in the browser (nothing is
+  uploaded), so you can drop it next to `run.py` for a permanent setup.
+
+Enable the write half on the backend first:
+
+```ini
+RERUN_ADMIN_TOKEN=<a long random string>
+```
+
+Without that variable the panel still shows provider status and the `.env`
+export, but every write endpoint answers `403` — the safe default, so nobody who
+can load the page can redirect the model.
+
 Notes:
 
 - Keys are read **only** by the backend. Nothing is sent to the browser; the UI
-  receives the provider name and readiness flag from `/health`.
+  receives the provider name and readiness flag from `/health`, and a runtime
+  key can never be read back out of `GET /api/settings/provider`.
 - `.env` is git-ignored. In Docker Compose, pass the same values through
   `env_file: .env` (already configured).
 - Every model call is bounded by `MAX_LLM_CALLS_PER_TASK` (default 15) and

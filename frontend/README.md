@@ -34,6 +34,7 @@ needs Docker and therefore cannot run on Vercel).
 | Workspace | `POST /api/tasks`, `GET /api/tasks/{id}`, `GET /api/tasks/{id}/events`, `WS /api/ws/tasks/{id}`, `GET/POST /api/uploads*`, `GET /api/artifacts/...` |
 | Task memory | `GET /api/memory`, `POST /api/memory/{id}/invalidate` |
 | Benchmarks | `GET /api/benchmark` (the report written by `evaluation/runner.py`) |
+| Settings | `GET /api/settings/provider`, `PUT`/`DELETE /api/settings/provider`, `POST /api/settings/provider/test` (writes need `X-Rerun-Admin-Token` matching the backend's `RERUN_ADMIN_TOKEN`) |
 
 ## Design notes
 
@@ -46,6 +47,10 @@ needs Docker and therefore cannot run on Vercel).
   visible focus ring and the layout includes a skip link.
 - Live updates use the WebSocket, reconnect with backoff, and fall back to HTTP
   polling while the socket is unavailable.
+- The Settings view keeps provider keys where they belong: the key is sent once
+  to the backend (memory only, never echoed back) and the `.env` export is built
+  entirely in the browser, so it also works on the static Vercel deployment
+  where no backend exists.
 
 ## Checks
 

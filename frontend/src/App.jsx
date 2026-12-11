@@ -15,6 +15,7 @@ import { isTerminalState } from "./lib/pipeline";
 // first, and these load on demand.
 const MemoryPanel = lazy(() => import("./components/MemoryPanel"));
 const BenchmarkPanel = lazy(() => import("./components/BenchmarkPanel"));
+const SettingsPanel = lazy(() => import("./components/SettingsPanel"));
 
 function ViewFallback() {
   return (
@@ -158,6 +159,7 @@ export default function App() {
           isSubmitting={isSubmitting}
           health={health}
           disabledReason={disabledReason}
+          onOpenSettings={() => setView("settings")}
         />
 
         {streamError && (
@@ -242,6 +244,7 @@ export default function App() {
           <Suspense fallback={<ViewFallback />}>
             {view === "memory" && <MemoryPanel />}
             {view === "benchmarks" && <BenchmarkPanel />}
+            {view === "settings" && <SettingsPanel onProviderChanged={loadHealth} />}
           </Suspense>
         )}
       </main>
