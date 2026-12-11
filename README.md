@@ -94,16 +94,22 @@ ReRun was evaluated against standard baselines across our benchmark suite (`eval
 ## 4. Quickstart & Local Execution
 
 ### 1. Prerequisites
-- Python 3.10+
-- Node.js 18+
+- Python 3.10+ (3.11/3.12 recommended). On Windows install from python.org and
+  tick **“Add python.exe to PATH”**.
+- Node.js **20.19+ or 22.12+** — Vite 8 refuses older runtimes. The LTS installer
+  from nodejs.org is fine.
 - Docker (recommended, for the isolated sandbox; without it ReRun falls back to a
-  weaker local runner)
+  weaker local runner — `ALLOW_LOCAL_FALLBACK_FOR_TESTING`, dev only)
 
 ### 2. Backend Setup
 ```powershell
-# Create & activate virtual environment
+# Create & activate virtual environment (Windows)
 python -m venv .venv
-.\.venv\Scripts\activate
+.\.venv\Scripts\Activate.ps1      # PowerShell
+# .\.venv\Scripts\activate.bat      # cmd.exe
+
+# PowerShell blocks the script on a fresh profile; allow it for this session only:
+# Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 
 # Install backend dependencies
 pip install -r backend/requirements.txt
@@ -126,9 +132,10 @@ land in the repo. The equivalent is
 
 ### 3. Frontend Setup
 
-The dashboard has three views: **Workspace** (compose, live pipeline, trace,
+The dashboard has four views: **Workspace** (compose, live pipeline, trace,
 generated code, artifacts), **Task memory** (validated solutions that can be
-reused) and **Benchmarks** (measured results from `evaluation/runner.py`). Every
+reused), **Benchmarks** (measured results from `evaluation/runner.py`) and
+**Settings** (model provider + `.env` export). Every
 value on screen comes from the API; when the backend is unreachable or a feature
 is unavailable the UI says so instead of showing a placeholder result.
 
@@ -138,8 +145,22 @@ npm install
 npm run dev
 ```
 Open `http://localhost:5173` to access the live dashboard. The Vite dev server
-forwards `/api/*` to the backend on port 8000 (override with `VITE_API_TARGET`),
-so start the backend first; in production FastAPI serves the built SPA itself.
+forwards `/api/*` and `/health` to the backend on port 8000 (override with
+`VITE_API_TARGET`), so start the backend first; in production FastAPI serves the
+built SPA itself.
+
+Windows notes:
+
+- If `python` opens the Microsoft Store, use the launcher instead: `py -3.12 -m venv .venv`.
+- Allow the first run through Windows Defender Firewall on private networks, or
+  the dashboard cannot reach the API.
+- Ports 8000 and 5173 must be free (`netstat -ano | findstr :8000`).
+- The database, uploads, workspaces and artifacts all live in the repository root
+  (`rerun.db`, `uploads/`, `workspaces/`, `artifacts_store/`); deleting those is a
+  clean reset.
+- There is no `.env` in the repository. Create it with
+  `Copy-Item .env.example .env` in PowerShell, or use **Settings → Model provider →
+  Download .env** in the dashboard, which writes a correct file for you.
 
 ### 3.1 Connecting a model provider (API key)
 

@@ -6,7 +6,7 @@ ReRun is designed to be runnable immediately on developer workstations:
 
 ### Prerequisites:
 - Python 3.10+
-- Node.js 18+
+- Node.js 20.19+ or 22.12+ (Vite 8 requirement)
 
 ### Setup:
 ```bash
