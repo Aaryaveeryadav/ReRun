@@ -102,9 +102,20 @@ ReRun was evaluated against standard baselines across our benchmark suite (`eval
   weaker local runner — `ALLOW_LOCAL_FALLBACK_FOR_TESTING`, dev only)
 
 ### 2. Backend Setup
+
+If PowerShell answers `No suitable Python runtime found` or `python` is not
+recognised, no interpreter is installed (or only the Microsoft Store alias).
+Install one, reopen the terminal, and confirm `py -0` lists it:
+
 ```powershell
-# Create & activate virtual environment (Windows)
-python -m venv .venv
+winget install -e --id Python.Python.3.12    # or the python.org installer,
+                                             # ticking "Add python.exe to PATH"
+py -0                                        # lists installed runtimes
+```
+
+```powershell
+# Create & activate virtual environment (Windows; use 'python' if you have no launcher)
+py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1      # PowerShell
 # .\.venv\Scripts\activate.bat      # cmd.exe
 
@@ -155,6 +166,8 @@ Windows notes:
 - Allow the first run through Windows Defender Firewall on private networks, or
   the dashboard cannot reach the API.
 - Ports 8000 and 5173 must be free (`netstat -ano | findstr :8000`).
+- `No suitable Python runtime found` (and then `Activate.ps1` not recognised):
+  the venv was never created because no interpreter exists — see section 2.
 - The database, uploads, workspaces and artifacts all live in the repository root
   (`rerun.db`, `uploads/`, `workspaces/`, `artifacts_store/`); deleting those is a
   clean reset.
