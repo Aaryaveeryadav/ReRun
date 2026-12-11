@@ -122,8 +122,8 @@ py -3.12 -m venv .venv
 # PowerShell blocks the script on a fresh profile; allow it for this session only:
 # Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 
-# Install backend dependencies
-pip install -r backend/requirements.txt
+# Install backend dependencies ('python -m pip' works even when pip.exe is blocked)
+python -m pip install -r backend/requirements.txt
 
 # Optional but recommended: build the sandbox image (see section 5)
 docker build -t rerun-sandbox:latest ./sandbox
@@ -168,6 +168,12 @@ Windows notes:
 - Ports 8000 and 5173 must be free (`netstat -ano | findstr :8000`).
 - `No suitable Python runtime found` (and then `Activate.ps1` not recognised):
   the venv was never created because no interpreter exists — see section 2.
+- `Program 'pip.exe' failed to run: An Application Control policy has blocked this
+  file`: a WDAC/AppLocker/Smart App Control rule forbids the `pip.exe` launcher.
+  Run pip as a module instead — `python -m pip install -r backend/requirements.txt`
+  — which only executes `python.exe`. The same applies to other console scripts
+  (`python -m pytest`, `python -m uvicorn …`). `python run.py` is unaffected: it
+  imports uvicorn in-process and never spawns those exes.
 - The database, uploads, workspaces and artifacts all live in the repository root
   (`rerun.db`, `uploads/`, `workspaces/`, `artifacts_store/`); deleting those is a
   clean reset.
