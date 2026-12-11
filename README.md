@@ -65,7 +65,7 @@ graph TD
 
     subgraph Runtime Observation
         Container -->|Raw Output Streams| Observer[Runtime Observer]
-        Observer --> Classifier[15-Class Error Classifier]
+        Observer --> Classifier[17-Class Error Classifier]
         Observer --> Artifacts[Artifact Collector & Archiver]
         Observer -->|Structured Report| Master
     end
@@ -134,19 +134,63 @@ Open `http://localhost:5173` to access the live dashboard. The Vite dev server
 forwards `/api/*` to the backend on port 8000 (override with `VITE_API_TARGET`),
 so start the backend first; in production FastAPI serves the built SPA itself.
 
-### 3.1 LLM Provider
+### 3.1 Connecting a model provider (API key)
 
 The default `LLM_PROVIDER=mock` is deterministic and needs **no API key**, so a
-fresh checkout runs end-to-end offline. To use a hosted model:
+fresh checkout runs end-to-end offline — but the code it produces comes from
+built-in templates, not from a model. The dashboard says so explicitly: while
+the mock is active a warning banner sits above the composer and the header shows
+a `mock model` chip. To generate real code and real self-repair:
 
-```bash
-export LLM_PROVIDER=gemini      # or openai
-export GEMINI_API_KEY=...       # or OPENAI_API_KEY
-```
+1. Create the environment file **at the repository root** (next to `backend/`):
 
-`GET /health` reports `llm.ready` and, when it is `false`, the exact environment
-variable that is missing. A provider that cannot authenticate is logged at
-`ERROR` on startup instead of failing the first task opaquely.
+   ```bash
+   cp .env.example .env
+   ```
+
+2. Fill in one provider block and save:
+
+   ```ini
+   # --- hosted: OpenAI ---
+   LLM_PROVIDER=openai
+   LLM_MODEL=gpt-4.1-mini
+   OPENAI_API_KEY=sk-...            # keep this only in .env, never in git
+
+   # --- hosted: Google Gemini ---
+   # LLM_PROVIDER=gemini
+   # LLM_MODEL=gemini-2.5-flash
+   # GEMINI_API_KEY=...
+
+   # --- local: Ollama, no key required ---
+   # LLM_PROVIDER=ollama
+   # LLM_MODEL=qwen2.5-coder:7b
+   # OLLAMA_BASE_URL=http://localhost:11434
+   ```
+
+   `LLM_API_KEY` also works as a generic fallback for either hosted provider.
+
+3. Restart the backend (`python run.py`) so the new environment is loaded.
+
+4. Verify:
+
+   ```bash
+   curl -s localhost:8000/health | jq '.llm'
+   # { "provider": "openai", "ready": true, "requires_key": true, ... }
+   ```
+
+   `ready: false` always names the missing variable. The dashboard header chip
+   turns into `<provider> model` and the mock warning disappears.
+
+Notes:
+
+- Keys are read **only** by the backend. Nothing is sent to the browser; the UI
+  receives the provider name and readiness flag from `/health`.
+- `.env` is git-ignored. In Docker Compose, pass the same values through
+  `env_file: .env` (already configured).
+- Every model call is bounded by `MAX_LLM_CALLS_PER_TASK` (default 15) and
+  `LLM_TIMEOUT` (60 s), so a slow provider cannot stall the pipeline.
+- `LLM_PROVIDER=ollama` uses a local server; install it with
+  `ollama serve` and `ollama pull qwen2.5-coder:7b` first.
 
 ### 3.2 Data Uploads
 

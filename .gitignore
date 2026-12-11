@@ -17,6 +17,7 @@ workspaces/
 # Node
 node_modules/
 dist/
+dist-ssr/
 build/
 
 # Runtime data. Only the upload *store* at the repo root is ignored:

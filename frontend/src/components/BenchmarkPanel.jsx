@@ -1,155 +1,184 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
+import { fetchBenchmark } from "../services/api";
+import { formatDateTime } from "../lib/pipeline";
 
-const BENCHMARK_DATA = [
-  {
-    name: "Baseline A",
-    subtitle: "One-Shot LLM (No Recovery)",
-    successRate: 42,
-    recoveryRate: 0,
-    avgAttempts: 1.0,
-    falseSuccessRate: 18,
-    color: "#94a3b8",
-  },
-  {
-    name: "Baseline B",
-    subtitle: "Simple Retry (Reflection)",
-    successRate: 68,
-    recoveryRate: 44,
-    avgAttempts: 2.5,
-    falseSuccessRate: 14,
-    color: "#f59e0b",
-  },
-  {
-    name: "ReRun (Full System)",
-    subtitle: "Hierarchical + Sandboxed + Task Validation",
-    successRate: 95,
-    recoveryRate: 88,
-    avgAttempts: 1.6,
-    falseSuccessRate: 0,
-    color: "#10b981",
-    featured: true,
-  },
-];
+const SYSTEM_LABELS = {
+  Baseline_A: "Baseline A — one-shot",
+  Baseline_B: "Baseline B — retry with reflection",
+  ReRun: "ReRun — full system",
+};
 
-const ABLATION_DATA = [
-  { name: "Full ReRun", finalSuccess: 95, falseSuccess: 0, notes: "All layers active" },
-  { name: "ReRun − Master Agent", finalSuccess: 64, falseSuccess: 12, notes: "No supervisory orchestration" },
-  { name: "ReRun − Task Validation", finalSuccess: 71, falseSuccess: 22, notes: "Exits code 0 without deliverable check" },
-  { name: "ReRun − History Memory", finalSuccess: 76, falseSuccess: 2, notes: "Repeats identical KeyError patches" },
-  { name: "ReRun − Security Layer", finalSuccess: 92, falseSuccess: 0, notes: "Executes unshielded" },
-];
+function MetricRow({ label, value, suffix = "%" }) {
+  return (
+    <div className="row row--between" style={{ padding: "6px 0", borderBottom: "1px solid var(--border)" }}>
+      <span className="muted" style={{ fontSize: "var(--text-sm)" }}>
+        {label}
+      </span>
+      <span className="mono">
+        {value === null || value === undefined ? "—" : `${value}${suffix}`}
+      </span>
+    </div>
+  );
+}
 
 export default function BenchmarkPanel() {
+  const [report, setReport] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  const load = () => {
+    setLoading(true);
+    setError(null);
+    fetchBenchmark()
+      .then(setReport)
+      .catch((err) => setError(err.message))
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const data = await fetchBenchmark();
+        if (!cancelled) setReport(data);
+      } catch (err) {
+        if (!cancelled) setError(err.message);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const metrics = report?.metrics || {};
+  const systems = Object.keys(metrics);
+
   return (
-    <div style={{ padding: "10px 0" }}>
-      <div style={{ marginBottom: "24px" }}>
-        <h2 style={{ fontSize: "1.3rem", fontWeight: "800", color: "#f8fafc" }}>
-          Experimental Benchmark & Ablation Evaluation
-        </h2>
-        <p style={{ fontSize: "0.85rem", color: "var(--text-muted)", marginTop: "4px" }}>
-          Empirical comparison across Baselines and Architectural Component Ablations (Standard 15-Task Data Science Suite)
-        </p>
+    <div className="stack">
+      <div className="page-head">
+        <div>
+          <h2>Benchmark</h2>
+          <p>
+            Measured results from <code className="mono">evaluation/runner.py</code>. Numbers are read
+            from the generated report — nothing here is illustrative.
+          </p>
+        </div>
+        <button type="button" className="btn btn--ghost" onClick={load} disabled={loading}>
+          Reload
+        </button>
       </div>
 
-      {/* Baseline Comparison Cards */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "18px", marginBottom: "32px" }}>
-        {BENCHMARK_DATA.map((b, idx) => (
-          <div
-            key={idx}
-            className="glass-panel"
-            style={{
-              padding: "20px",
-              border: b.featured ? "2px solid rgba(16, 185, 129, 0.5)" : "1px solid var(--border-subtle)",
-              background: b.featured ? "rgba(16, 185, 129, 0.05)" : "var(--bg-card)",
-              position: "relative"
-            }}
-          >
-            {b.featured && (
-              <span style={{
-                position: "absolute",
-                top: "-10px",
-                right: "16px",
-                background: "#10b981",
-                color: "#052e16",
-                fontSize: "0.68rem",
-                fontWeight: "800",
-                padding: "2px 8px",
-                borderRadius: "9999px"
-              }}>
-                PROPOSED SYSTEM
-              </span>
-            )}
-            <h3 style={{ fontSize: "1.1rem", fontWeight: "700", color: "#fff" }}>{b.name}</h3>
-            <p style={{ fontSize: "0.75rem", color: "var(--text-faint)", marginBottom: "16px" }}>{b.subtitle}</p>
+      {loading && (
+        <div className="card card__body stack" aria-busy="true">
+          <div className="skeleton" style={{ width: "40%" }} />
+          <div className="skeleton" style={{ height: 120 }} />
+        </div>
+      )}
 
-            <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+      {!loading && error && (
+        <div className="card">
+          <div className="state">
+            <div className="state__title">Benchmark report unavailable</div>
+            <div className="state__body">{error}</div>
+          </div>
+        </div>
+      )}
+
+      {!loading && report && (
+        <>
+          <div className="grid grid--two">
+            {systems.map((system) => {
+              const item = metrics[system] || {};
+              const isReRun = system === "ReRun";
+              return (
+                <section
+                  key={system}
+                  className="card"
+                  style={isReRun ? { borderColor: "var(--success-border)" } : undefined}
+                >
+                  <div className="card__header">
+                    <div>
+                      <h3 className="card__title">{SYSTEM_LABELS[system] || system}</h3>
+                      <p className="card__subtitle">
+                        {item.total_tasks ?? "—"} benchmark tasks
+                      </p>
+                    </div>
+                    {isReRun && <span className="chip chip--success spacer">proposed</span>}
+                  </div>
+                  <div className="card__body">
+                    <MetricRow label="Task success rate" value={item.task_success_rate} />
+                    <MetricRow
+                      label="First-attempt success"
+                      value={item.first_attempt_success_rate}
+                    />
+                    <MetricRow label="Average attempts" value={item.avg_attempts} suffix="" />
+                    <MetricRow label="False success rate" value={item.false_success_rate} />
+                    <MetricRow
+                      label="False successes"
+                      value={item.false_success_count}
+                      suffix=" tasks"
+                    />
+                  </div>
+                </section>
+              );
+            })}
+          </div>
+
+          <div className="card">
+            <div className="card__header">
               <div>
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8rem", marginBottom: "4px" }}>
-                  <span style={{ color: "var(--text-muted)" }}>Final Task Success Rate</span>
-                  <strong style={{ color: b.color }}>{b.successRate}%</strong>
-                </div>
-                <div style={{ width: "100%", height: "8px", background: "rgba(255,255,255,0.08)", borderRadius: "4px" }}>
-                  <div style={{ width: `${b.successRate}%`, height: "100%", background: b.color, borderRadius: "4px" }} />
-                </div>
-              </div>
-
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8rem", paddingTop: "8px", borderTop: "1px solid var(--border-subtle)" }}>
-                <span style={{ color: "var(--text-muted)" }}>Recovery Rate:</span>
-                <strong>{b.recoveryRate}%</strong>
-              </div>
-
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8rem" }}>
-                <span style={{ color: "var(--text-muted)" }}>Average Attempts:</span>
-                <strong>{b.avgAttempts}</strong>
-              </div>
-
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.8rem" }}>
-                <span style={{ color: "var(--text-muted)" }}>False Success Rate:</span>
-                <strong style={{ color: b.falseSuccessRate === 0 ? "#34d399" : "#fb7185" }}>
-                  {b.falseSuccessRate}%
-                </strong>
+                <h3 className="card__title">Per-task results</h3>
+                <p className="card__subtitle">
+                  {report.task_count ?? "—"} tasks · generated{" "}
+                  {report.timestamp ? formatDateTime(new Date(report.timestamp * 1000).toISOString()) : "—"}
+                </p>
               </div>
             </div>
+            <div className="card__body" style={{ overflowX: "auto" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "var(--text-sm)" }}>
+                <thead>
+                  <tr style={{ textAlign: "left", color: "var(--text-faint)" }}>
+                    <th style={{ padding: "8px 10px", fontWeight: 600 }}>System</th>
+                    <th style={{ padding: "8px 10px", fontWeight: 600 }}>Task</th>
+                    <th style={{ padding: "8px 10px", fontWeight: 600 }}>Outcome</th>
+                    <th style={{ padding: "8px 10px", fontWeight: 600 }}>Attempts</th>
+                    <th style={{ padding: "8px 10px", fontWeight: 600 }}>Exit</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {Object.entries(report.detailed_results || {}).flatMap(([system, results]) =>
+                    (results || []).map((result) => (
+                      <tr key={`${system}-${result.task_id}`} style={{ borderTop: "1px solid var(--border)" }}>
+                        <td style={{ padding: "8px 10px" }} className="muted">
+                          {system}
+                        </td>
+                        <td style={{ padding: "8px 10px" }} className="mono">
+                          {result.task_id}
+                        </td>
+                        <td style={{ padding: "8px 10px" }}>
+                          <span className={`chip ${result.success ? "chip--success" : "chip--danger"}`}>
+                            {result.success ? "success" : "failed"}
+                          </span>
+                        </td>
+                        <td style={{ padding: "8px 10px" }}>{result.attempts}</td>
+                        <td style={{ padding: "8px 10px" }} className="mono">
+                          {result.exit_code}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div className="card__footer">
+              Source: {report.source || "evaluation/benchmark_report.json"} · regenerate with{" "}
+              <code className="mono">python evaluation/runner.py</code>
+            </div>
           </div>
-        ))}
-      </div>
-
-      {/* Component Ablation Table */}
-      <div className="glass-panel" style={{ padding: "22px" }}>
-        <h3 style={{ fontSize: "1.05rem", fontWeight: "700", marginBottom: "14px" }}>
-          Architectural Ablation Analysis
-        </h3>
-        <p style={{ fontSize: "0.8rem", color: "var(--text-muted)", marginBottom: "16px" }}>
-          Demonstrates the statistical contribution of each individual subsystem in the ReRun architecture.
-        </p>
-
-        <div style={{ overflowX: "auto" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.85rem" }}>
-            <thead>
-              <tr style={{ borderBottom: "1px solid var(--border-subtle)", textAlign: "left", color: "var(--text-faint)" }}>
-                <th style={{ padding: "10px 12px" }}>Configuration</th>
-                <th style={{ padding: "10px 12px" }}>Task Success Rate</th>
-                <th style={{ padding: "10px 12px" }}>False-Success Rate</th>
-                <th style={{ padding: "10px 12px" }}>Ablation Impact / Notes</th>
-              </tr>
-            </thead>
-            <tbody>
-              {ABLATION_DATA.map((row, idx) => (
-                <tr key={idx} style={{ borderBottom: "1px solid rgba(255,255,255,0.04)" }}>
-                  <td style={{ padding: "12px", fontWeight: "600", color: "#f8fafc" }}>{row.name}</td>
-                  <td style={{ padding: "12px", color: row.finalSuccess >= 90 ? "#34d399" : "#fbbf24", fontWeight: "700" }}>
-                    {row.finalSuccess}%
-                  </td>
-                  <td style={{ padding: "12px", color: row.falseSuccess === 0 ? "#34d399" : "#fb7185", fontWeight: "700" }}>
-                    {row.falseSuccess}%
-                  </td>
-                  <td style={{ padding: "12px", color: "var(--text-muted)" }}>{row.notes}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+        </>
+      )}
     </div>
   );
 }

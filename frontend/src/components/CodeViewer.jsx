@@ -1,190 +1,159 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
+
+function CodeLines({ code }) {
+  const lines = useMemo(() => (code || "").split("\n"), [code]);
+  return (
+    <pre className="code">
+      {lines.map((line, index) => (
+        <div key={index} className="code__line">
+          <span className="code__lineno" aria-hidden="true">
+            {index + 1}
+          </span>
+          <span>{line || " "}</span>
+        </div>
+      ))}
+    </pre>
+  );
+}
+
+function DiffLines({ diff }) {
+  const lines = useMemo(() => (diff || "").split("\n"), [diff]);
+  return (
+    <pre className="diff">
+      {lines.map((line, index) => {
+        let className = "";
+        if (line.startsWith("+") && !line.startsWith("+++")) className = "diff__line--add";
+        else if (line.startsWith("-") && !line.startsWith("---")) className = "diff__line--del";
+        return (
+          <div key={index} className={className}>
+            {line || " "}
+          </div>
+        );
+      })}
+    </pre>
+  );
+}
 
 export default function CodeViewer({ codeVersions = [], latestCode }) {
-  const [selectedVersionIdx, setSelectedVersionIdx] = useState(
-    codeVersions.length > 0 ? codeVersions.length - 1 : 0
-  );
-  const [viewMode, setViewMode] = useState("diff"); // "code" or "diff"
+  // `null` means "follow the newest version", so a newly generated version is
+  // picked up without a state-syncing effect.
+  const [selected, setSelected] = useState(null);
+  const [mode, setMode] = useState("code");
   const [copied, setCopied] = useState(false);
 
-  // Sync selected index if new versions arrive
-  React.useEffect(() => {
-    if (codeVersions.length > 0) {
-      setSelectedVersionIdx(codeVersions.length - 1);
+  const latestIndex = codeVersions.length - 1;
+  const activeIndex = selected === null ? latestIndex : Math.min(selected, latestIndex);
+  const version = activeIndex >= 0 ? codeVersions[activeIndex] : null;
+  const isLatest = activeIndex === latestIndex;
+  const supportsCode = Boolean(version?.source_code);
+
+  // The detail API returns source only for the latest version; older entries
+  // carry metadata and a diff. Say so instead of showing the wrong code.
+  const code = supportsCode ? version.source_code : latestCode || "";
+  const staleNotice = !isLatest && !supportsCode && latestCode;
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setCopied(false);
     }
-  }, [codeVersions.length]);
-
-  const currentVer = codeVersions[selectedVersionIdx];
-  const codeToDisplay = currentVer ? currentVer.source_code || latestCode : latestCode || "# No code generated yet.";
-  const diffToDisplay = currentVer ? currentVer.diff_from_parent : null;
-
-  const handleCopy = () => {
-    navigator.clipboard.writeText(codeToDisplay);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
   };
 
-  const renderDiffLines = (diffText) => {
-    if (!diffText) {
-      return (
-        <div style={{ color: "var(--text-faint)", padding: "20px", textAlign: "center" }}>
-          Initial code version (No parent diff available).
-        </div>
-      );
-    }
-
-    return diffText.split("\n").map((line, i) => {
-      let bg = "transparent";
-      let color = "var(--text-main)";
-
-      if (line.startsWith("+") && !line.startsWith("+++")) {
-        bg = "rgba(16, 185, 129, 0.15)";
-        color = "#34d399";
-      } else if (line.startsWith("-") && !line.startsWith("---")) {
-        bg = "rgba(244, 63, 94, 0.15)";
-        color = "#fb7185";
-      } else if (line.startsWith("@")) {
-        color = "#818cf8";
-      }
-
-      return (
-        <div
-          key={i}
-          style={{
-            background: bg,
-            color: color,
-            padding: "2px 8px",
-            whiteSpace: "pre-wrap",
-            wordBreak: "break-all",
-          }}
-        >
-          {line}
-        </div>
-      );
-    });
+  const download = () => {
+    if (!code) return;
+    const blob = new Blob([code], { type: "text/x-python" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = version?.entrypoint || "main.py";
+    anchor.click();
+    URL.revokeObjectURL(url);
   };
+
+  if (!codeVersions.length && !latestCode) {
+    return (
+      <div className="state">
+        <div className="state__title">No code yet</div>
+        <div className="state__body">
+          Generated code appears here once the coding agent produces its first version.
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="glass-panel" style={{ display: "flex", flexDirection: "column", height: "420px" }}>
-      {/* Header with Version Tabs */}
-      <div style={{
-        padding: "12px 18px",
-        borderBottom: "1px solid var(--border-subtle)",
-        display: "flex",
-        justifyContent: "space-between",
-        alignItems: "center",
-        flexWrap: "wrap",
-        gap: "10px"
-      }}>
-        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-          <span style={{ fontSize: "0.95rem", fontWeight: "700" }}>Code Evolution</span>
-          {codeVersions.map((cv, idx) => (
+    <div>
+      <div className="row" style={{ marginBottom: "var(--s-3)" }}>
+        <div className="row" role="tablist" aria-label="Code versions">
+          {codeVersions.map((item, index) => (
             <button
-              key={idx}
-              onClick={() => setSelectedVersionIdx(idx)}
-              style={{
-                background: selectedVersionIdx === idx ? "var(--primary)" : "rgba(255, 255, 255, 0.05)",
-                color: "#fff",
-                border: "1px solid var(--border-subtle)",
-                borderRadius: "6px",
-                padding: "4px 10px",
-                fontSize: "0.75rem",
-                fontWeight: "600",
-                cursor: "pointer",
-              }}
+              key={`${item.version}-${index}`}
+              type="button"
+              role="tab"
+              aria-selected={activeIndex === index}
+              className="tab"
+              onClick={() => setSelected(index)}
+              style={{ flex: "0 0 auto" }}
             >
-              {cv.version_tag || `Attempt ${cv.version}`}
+              {item.version_tag || `v${item.version}`}
             </button>
           ))}
         </div>
-
-        {/* View Toggle & Copy */}
-        <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-          {diffToDisplay && (
-            <div style={{ display: "flex", background: "rgba(0,0,0,0.3)", borderRadius: "6px", padding: "2px" }}>
-              <button
-                onClick={() => setViewMode("diff")}
-                style={{
-                  background: viewMode === "diff" ? "rgba(99, 102, 241, 0.3)" : "transparent",
-                  border: "none",
-                  color: "#fff",
-                  padding: "4px 10px",
-                  borderRadius: "4px",
-                  fontSize: "0.72rem",
-                  fontWeight: "600",
-                  cursor: "pointer",
-                }}
-              >
-                Diff
-              </button>
-              <button
-                onClick={() => setViewMode("code")}
-                style={{
-                  background: viewMode === "code" ? "rgba(99, 102, 241, 0.3)" : "transparent",
-                  border: "none",
-                  color: "#fff",
-                  padding: "4px 10px",
-                  borderRadius: "4px",
-                  fontSize: "0.72rem",
-                  fontWeight: "600",
-                  cursor: "pointer",
-                }}
-              >
-                Code
-              </button>
-            </div>
-          )}
-
+        <span className="spacer" />
+        <div className="tabs" style={{ padding: 2 }}>
           <button
-            onClick={handleCopy}
-            style={{
-              background: "rgba(255, 255, 255, 0.05)",
-              border: "1px solid var(--border-subtle)",
-              color: "var(--text-muted)",
-              padding: "4px 10px",
-              borderRadius: "6px",
-              fontSize: "0.75rem",
-              cursor: "pointer",
-            }}
+            type="button"
+            className="tab"
+            aria-selected={mode === "code"}
+            onClick={() => setMode("code")}
           >
-            {copied ? "✓ Copied" : "📋 Copy"}
+            Code
+          </button>
+          <button
+            type="button"
+            className="tab"
+            aria-selected={mode === "diff"}
+            onClick={() => setMode("diff")}
+            disabled={!version?.diff_from_parent}
+          >
+            Diff
           </button>
         </div>
+        <button type="button" className="btn btn--ghost btn--sm" onClick={copy}>
+          {copied ? "Copied" : "Copy"}
+        </button>
+        <button type="button" className="btn btn--ghost btn--sm" onClick={download}>
+          Download
+        </button>
       </div>
 
-      {/* Modification Reason Bar */}
-      {currentVer?.modification_reason && (
-        <div style={{
-          padding: "6px 18px",
-          background: "rgba(99, 102, 241, 0.08)",
-          borderBottom: "1px solid var(--border-subtle)",
-          fontSize: "0.76rem",
-          color: "#a5b4fc",
-          display: "flex",
-          alignItems: "center",
-          gap: "6px"
-        }}>
-          <span>💡</span>
-          <strong>Intent:</strong> {currentVer.modification_reason}
+      {version?.modification_reason && (
+        <p className="hint" style={{ marginBottom: "var(--s-3)" }}>
+          <strong className="muted">Intent:</strong> {version.modification_reason}
+          {version.agent ? ` · ${version.agent}` : ""}
+        </p>
+      )}
+
+      {staleNotice && (
+        <div className="banner banner--info" style={{ marginBottom: "var(--s-3)" }}>
+          <span className="banner__icon" aria-hidden="true">
+            i
+          </span>
+          <div>
+            Source text is only returned for the latest version. Showing the latest code; the
+            &ldquo;Diff&rdquo; tab shows what this attempt changed.
+          </div>
         </div>
       )}
 
-      {/* Code / Diff Body */}
-      <div style={{
-        flex: 1,
-        overflowY: "auto",
-        padding: "14px 18px",
-        fontFamily: "var(--font-mono)",
-        fontSize: "0.82rem",
-        lineHeight: "1.6",
-        background: "rgba(5, 7, 12, 0.6)"
-      }}>
-        {viewMode === "diff" && diffToDisplay ? (
-          renderDiffLines(diffToDisplay)
-        ) : (
-          <pre style={{ margin: 0, whiteSpace: "pre-wrap" }}>{codeToDisplay}</pre>
-        )}
-      </div>
+      {mode === "diff" && version?.diff_from_parent ? (
+        <DiffLines diff={version.diff_from_parent} />
+      ) : (
+        <CodeLines code={code} />
+      )}
     </div>
   );
 }

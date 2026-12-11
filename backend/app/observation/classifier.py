@@ -1,4 +1,4 @@
-"""Deterministic 15-Class Error Taxonomy Classifier."""
+"""Deterministic 17-Class Error Taxonomy Classifier."""
 import re
 from typing import Optional, Tuple
 

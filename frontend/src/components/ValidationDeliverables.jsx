@@ -1,175 +1,147 @@
 import React from "react";
-import { getArtifactUrl } from "../services/api";
+import { artifactIsImage, getArtifactUrl } from "../services/api";
+import { formatBytes, isTerminalState } from "../lib/pipeline";
 
-export default function ValidationDeliverables({ taskId, validation, artifacts = [] }) {
-  const isFalseSuccess = validation?.is_false_success;
-  const isPassed = validation?.passed;
+function ArtifactCard({ artifact, taskId }) {
+  const url = getArtifactUrl(taskId, artifact.filename);
+  const isImage = artifactIsImage(artifact);
+  return (
+    <a className="artifact" href={url} target="_blank" rel="noreferrer">
+      <div className={`artifact__thumb${isImage ? "" : " artifact__thumb--generic"}`}>
+        {isImage ? (
+          <img src={url} alt={`Preview of ${artifact.filename}`} loading="lazy" />
+        ) : (
+          (artifact.filename.split(".").pop() || "file").toUpperCase()
+        )}
+      </div>
+      <div className="artifact__meta">
+        <div className="artifact__name" title={artifact.filename}>
+          {artifact.filename}
+        </div>
+        <div className="artifact__size">
+          {formatBytes(artifact.file_size_bytes)} · download
+        </div>
+      </div>
+    </a>
+  );
+}
+
+export default function ValidationDeliverables({ taskId, task }) {
+  const state = task?.state;
+  const artifacts = task?.artifacts || [];
+  const failures = task?.validation_failures || [];
+  const passed = task?.validation_passed;
+  const score = task?.validation_score;
+  const finished = isTerminalState(state);
+  const falseSuccess = state === "COMPLETED" && passed === false;
+
+  let tone = "";
+  let label = "not run";
+  if (passed === true) {
+    tone = "success";
+    label = "validation passed";
+  } else if (falseSuccess) {
+    tone = "warning";
+    label = "false success detected";
+  } else if (finished) {
+    tone = "danger";
+    label = "validation failed";
+  } else {
+    tone = "";
+    label = "pending";
+  }
 
   return (
-    <div className="glass-panel" style={{ padding: "20px 24px", height: "100%", display: "flex", flexDirection: "column" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
-        <h3 style={{ fontSize: "1.05rem", fontWeight: "700" }}>Task Validation & Deliverables</h3>
-        {validation && (
-          <span style={{
-            fontSize: "0.85rem",
-            fontWeight: "700",
-            color: isPassed ? "#34d399" : isFalseSuccess ? "#fbbf24" : "#fb7185",
-            background: isPassed ? "rgba(16, 185, 129, 0.15)" : isFalseSuccess ? "rgba(245, 158, 11, 0.15)" : "rgba(244, 63, 94, 0.15)",
-            padding: "4px 12px",
-            borderRadius: "9999px",
-            border: `1px solid ${isPassed ? "#10b981" : isFalseSuccess ? "#f59e0b" : "#f43f5e"}`
-          }}>
-            {isPassed ? "✓ VALIDATION PASSED" : isFalseSuccess ? "⚠️ FALSE SUCCESS DETECTED" : "✗ VALIDATION FAILED"}
-          </span>
-        )}
-      </div>
-
-      {/* False Success Alert Banner */}
-      {isFalseSuccess && (
-        <div style={{
-          background: "rgba(245, 158, 11, 0.12)",
-          border: "1px solid rgba(245, 158, 11, 0.35)",
-          borderRadius: "var(--radius-md)",
-          padding: "12px 16px",
-          marginBottom: "16px",
-          color: "#fde68a",
-          fontSize: "0.84rem",
-          lineHeight: "1.5"
-        }}>
-          <div style={{ fontWeight: "700", marginBottom: "4px", display: "flex", alignItems: "center", gap: "6px" }}>
-            <span>⚠️</span> Execution Success ≠ Task Success
-          </div>
-          <div>{validation.explanation}</div>
+    <section className="card" aria-labelledby="validation-title">
+      <div className="card__header">
+        <div>
+          <h2 id="validation-title" className="card__title">
+            Validation & deliverables
+          </h2>
+          <p className="card__subtitle">
+            Exit code 0 is not success: the validator checks the requested files exist and are
+            genuine.
+          </p>
         </div>
-      )}
-
-      {/* Validation Checks */}
-      {validation?.checks && validation.checks.length > 0 && (
-        <div style={{ marginBottom: "20px" }}>
-          <span style={{ fontSize: "0.76rem", color: "var(--text-muted)", fontWeight: "600", textTransform: "uppercase" }}>
-            Verification Checks
-          </span>
-          <div style={{ display: "flex", flexDirection: "column", gap: "6px", marginTop: "8px" }}>
-            {validation.checks.map((chk, i) => (
-              <div
-                key={i}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  padding: "6px 12px",
-                  background: "rgba(255, 255, 255, 0.02)",
-                  borderRadius: "6px",
-                  fontSize: "0.8rem",
-                }}
-              >
-                <span style={{ color: "var(--text-main)" }}>{chk.name}</span>
-                <span style={{ color: chk.passed ? "#34d399" : "#fb7185", fontWeight: "600" }}>
-                  {chk.passed ? "PASSED" : "FAILED"}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Generated Artifacts Showcase */}
-      <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
-        <span style={{ fontSize: "0.76rem", color: "var(--text-muted)", fontWeight: "600", textTransform: "uppercase", marginBottom: "10px" }}>
-          Captured Artifacts ({artifacts.length})
+        <span className={`chip ${tone ? `chip--${tone}` : ""} spacer`}>
+          <span className="chip__dot" aria-hidden="true" />
+          {label}
         </span>
+      </div>
 
-        {artifacts.length === 0 ? (
-          <div style={{
-            flex: 1,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            background: "rgba(0, 0, 0, 0.2)",
-            borderRadius: "var(--radius-md)",
-            color: "var(--text-faint)",
-            fontSize: "0.85rem",
-            minHeight: "140px"
-          }}>
-            No artifacts generated for this attempt yet.
-          </div>
-        ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-            {artifacts.map((art, idx) => {
-              const isImage = art.filename.endsWith(".png") || art.filename.endsWith(".jpg") || art.filename.endsWith(".svg");
-              const url = getArtifactUrl(taskId, art.filename);
-
-              return (
-                <div
-                  key={idx}
-                  style={{
-                    background: "rgba(255, 255, 255, 0.03)",
-                    border: "1px solid var(--border-subtle)",
-                    borderRadius: "var(--radius-md)",
-                    padding: "12px",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "10px"
-                  }}
-                >
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                      <span style={{ fontSize: "1.1rem" }}>{isImage ? "🖼️" : "📄"}</span>
-                      <div>
-                        <strong style={{ fontSize: "0.85rem", color: "#f8fafc", display: "block" }}>{art.filename}</strong>
-                        <span style={{ fontSize: "0.72rem", color: "var(--text-faint)" }}>
-                          {(art.file_size_bytes / 1024).toFixed(1)} KB
-                        </span>
-                      </div>
-                    </div>
-                    <a
-                      href={url}
-                      download={art.filename}
-                      target="_blank"
-                      rel="noreferrer"
-                      style={{
-                        background: "rgba(99, 102, 241, 0.2)",
-                        border: "1px solid rgba(99, 102, 241, 0.4)",
-                        color: "#a5b4fc",
-                        padding: "5px 12px",
-                        borderRadius: "6px",
-                        fontSize: "0.75rem",
-                        textDecoration: "none",
-                        fontWeight: "600"
-                      }}
-                    >
-                      Download
-                    </a>
-                  </div>
-
-                  {/* Render Image Preview */}
-                  {isImage && (
-                    <div style={{
-                      borderRadius: "var(--radius-sm)",
-                      overflow: "hidden",
-                      border: "1px solid rgba(255, 255, 255, 0.08)",
-                      background: "#0d1117",
-                      textAlign: "center"
-                    }}>
-                      <img
-                        src={url}
-                        alt={art.filename}
-                        style={{
-                          maxWidth: "100%",
-                          maxHeight: "220px",
-                          objectFit: "contain",
-                          display: "block",
-                          margin: "0 auto"
-                        }}
-                      />
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+      <div className="card__body stack">
+        {falseSuccess && (
+          <div className="banner banner--warning" role="alert">
+            <span className="banner__icon" aria-hidden="true">
+              ⚠
+            </span>
+            <div>
+              <div className="banner__title">Execution succeeded, the task did not</div>
+              The program exited without error but the deliverables failed verification. This run is
+              not reported as a success.
+            </div>
           </div>
         )}
+
+        {!finished && (
+          <p className="hint">
+            Validation runs after the sandbox finishes. Results appear here automatically.
+          </p>
+        )}
+
+        {typeof score === "number" && (
+          <div>
+            <div className="row row--between">
+              <span className="label" style={{ margin: 0 }}>
+                Verification score
+              </span>
+              <span className="mono muted">{Math.round(score * 100)}%</span>
+            </div>
+            <div className="meter">
+              <div
+                className="meter__fill"
+                style={{
+                  width: `${Math.max(0, Math.min(1, score)) * 100}%`,
+                  background: passed ? "var(--success)" : "var(--warning)",
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+        {failures.length > 0 && (
+          <div>
+            <span className="label">Why verification failed</span>
+            <ul className="list" style={{ marginTop: "var(--s-2)" }}>
+              {failures.map((failure, index) => (
+                <li key={index} className="list-item" style={{ alignItems: "flex-start" }}>
+                  <span aria-hidden="true" style={{ color: "var(--danger)" }}>
+                    ✕
+                  </span>
+                  <span style={{ fontSize: "var(--text-sm)" }}>{String(failure)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <div>
+          <span className="label">Artifacts ({artifacts.length})</span>
+          {artifacts.length ? (
+            <div className="artifact-grid" style={{ marginTop: "var(--s-2)" }}>
+              {artifacts.map((artifact) => (
+                <ArtifactCard key={artifact.filename} artifact={artifact} taskId={taskId} />
+              ))}
+            </div>
+          ) : (
+            <p className="hint" style={{ marginTop: "var(--s-2)" }}>
+              {finished
+                ? "This task produced no files."
+                : "Files produced by the sandbox appear here."}
+            </p>
+          )}
+        </div>
       </div>
-    </div>
+    </section>
   );
 }
